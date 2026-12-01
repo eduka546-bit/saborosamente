@@ -74,7 +74,8 @@ const codigo = (prefixo: string, numero: string) => {
 export function lerCodigos(texto: string): ItemInterpretado[] {
   const itens: ItemInterpretado[] = [];
   const agrupados = /(\d+)\s*x\s*([A-Z]{2})\s*(?:\(\s*(\d{1,2}(?:\s*[-,;\/]\s*\d{1,2})+)\s*\)|\s+(\d{1,2}(?:\s*[-,;\/]\s*\d{1,2})+))/gi;
-  const resto = texto.replace(agrupados, (_match, qt: string, prefixo: string, parenteses: string | undefined, semParenteses: string | undefined) => {\n    const lista = parenteses ?? semParenteses ?? "";
+  const resto = texto.replace(agrupados, (_match, qt: string, prefixo: string, parenteses: string | undefined, semParenteses: string | undefined) => {
+    const lista = parenteses ?? semParenteses ?? "";
     for (const num of lista.split(/\s*[-,;\/]\s*/)) {
       if (Number(qt) > 0 && Number(num) > 0)
         itens.push({ codigo: codigo(prefixo, num), quantidade: Number(qt) });
