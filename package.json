@@ -78,6 +78,7 @@
     "zod": "^4.6.6"
   },
   "overrides": {
+    "cross-spawn": "7.1.2",
     "shell-quote": "1.11.0",
     "source-map-js": "1.2.2",
     "seroval": "1.6.8"
