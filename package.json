@@ -79,6 +79,7 @@
   },
   "overrides": {
     "cross-spawn": "7.1.2",
+    "ws": "8.23.0",
     "shell-quote": "1.11.0",
     "source-map-js": "1.2.2",
     "seroval": "1.6.8"
