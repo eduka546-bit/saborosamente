@@ -70,11 +70,12 @@ const codigo = (prefixo: string, numero: string) => {
   return prefixoNormalizado + String(Number(numero)).padStart(2, "0");
 };
 
-/** Aceita listas compactas (1xTD(1-9-11)) ou uma linha por código. */
+/** Aceita listas compactas (1xTD(1-9-11), 1xTD 1-9-11) e códigos unitários. */
 export function lerCodigos(texto: string): ItemInterpretado[] {
   const itens: ItemInterpretado[] = [];
-  const agrupados = /(\d+)\s*x\s*([A-Z]{2})\s*\(\s*(\d{1,2}(?:\s*[-,;\/]\s*\d{1,2})+)\s*\)/gi;
-  const resto = texto.replace(agrupados, (_match, qt: string, prefixo: string, lista: string) => {
+  const agrupados = /(\d+)\s*x\s*([A-Z]{2})\s*(?:\(\s*(\d{1,2}(?:\s*[-,;\/]\s*\d{1,2})+)\s*\)|\s+(\d{1,2}(?:\s*[-,;\/]\s*\d{1,2})+))/gi;
+  const resto = texto.replace(agrupados, (_match, qt: string, prefixo: string, parenteses: string | undefined, semParenteses: string | undefined) => {
+    const lista = parenteses ?? semParenteses ?? "";
     for (const num of lista.split(/\s*[-,;\/]\s*/)) {
       if (Number(qt) > 0 && Number(num) > 0)
         itens.push({ codigo: codigo(prefixo, num), quantidade: Number(qt) });
@@ -88,6 +89,59 @@ export function lerCodigos(texto: string): ItemInterpretado[] {
       itens.push({ codigo: codigo(encontrado[2], encontrado[3]), quantidade: Number(encontrado[1]) });
   }
   return itens;
+}
+
+/**
+ * Cabeçalhos de gramatura soltos, sem bloco comercial:
+ * 200g
+ * 1xTD 2-4-10-18-25
+ * 300g
+ * 2xTD 2-4-10-18-25 + 4xTD 2-4-6-8
+ *
+ * Agrupa cada código dentro da própria gramatura. Jamais soma TD02
+ * de 200g com TD02 de 300g, pois usam saldos de estoque distintos.
+ */
+export function lerCodigosPorGramatura(linhas: string[]): {
+  itens: ItemDetalhado[];
+  avisos: string[];
+} | null {
+  const cabecalho = /^(?:(?:tamanho|peso|gramatura)\s*:\s*)?(200|300|400)\s*g(?:\s*\([PMG]\))?\s*:?$/i;
+  const existeCabecalho = linhas.some(l => cabecalho.test(l.trim()));
+  if (!existeCabecalho) return null;
+
+  let pesoAtual: PesoPedido | null = null;
+  const itens = new Map<string, ItemDetalhado>();
+  const avisos: string[] = [];
+
+  for (const linha of linhas) {
+    const titulo = linha.trim().match(cabecalho);
+    if (titulo) {
+      pesoAtual = (titulo[1] + "g") as PesoPedido;
+      continue;
+    }
+    const codigosDaLinha = lerCodigos(linha);
+    if (!codigosDaLinha.length) continue;
+    if (!pesoAtual) {
+      avisos.push("Há códigos antes do primeiro cabeçalho de gramatura. Informe o tamanho desses itens.");
+      continue;
+    }
+    for (const item of codigosDaLinha) {
+      const tipo = item.codigo.slice(0, 2);
+      const peso = tipo === "SO" ? "400g" : tipo === "CO" ? "200g" : pesoAtual;
+      const pesoExibicao = tipo === "CO" ? "150g" : peso;
+      const chave = peso + ":" + item.codigo;
+      const anterior = itens.get(chave);
+      if (anterior) anterior.quantidade += item.quantidade;
+      else itens.set(chave, {
+        codigo: item.codigo,
+        quantidade: item.quantidade,
+        peso,
+        pesoExibicao,
+        precoUnitario: null,
+      });
+    }
+  }
+  return { itens: [...itens.values()], avisos };
 }
 
 const cabecalhoBloco = /^(\d+)\s*[-–]\s*((?:Refei(?:ç|c)(?:[õo]es|[ãa]o)|Sopas?|Combo|Complementos?|Personalizadas?)\b.*?)\s+[-–]\s*(?:R\$\s*)?([\d.,]+)(?:\s*\([^)]*\))?\s*$/i;
@@ -141,6 +195,8 @@ export function interpretarResumoWhatsapp(
   }
   if (blocoAtual) blocos.push(interpretarBloco(blocoAtual));
 
+  const secoesPorPeso = !blocos.length && !temRecibo ? lerCodigosPorGramatura(linhas) : null;
+
   // Pedido curto da equipe: "20x14,00" seguido de "12xTD(8) + 8xTD(23)".
   // Exige linha isolada de quantidade x preço; nunca confunde "12xTD08" com preço.
   const faixaCompacta = !blocos.length && !temRecibo
@@ -159,16 +215,19 @@ export function interpretarResumoWhatsapp(
     ? ({14:"200g",17:"300g",20:"400g"} as Record<number, PesoPedido>)[precoCompacto]
     : undefined;
   const blocoPrincipal = blocos.find((b) => b.tipo !== "complemento") ?? blocos[0];
-  const peso = blocoPrincipal?.peso ?? (pesoDeclarado ? (pesoDeclarado + "g") as PesoPedido : undefined) ?? precoBlack ?? "300g";
+  const peso = blocoPrincipal?.peso ?? secoesPorPeso?.itens[0]?.peso ??
+    (pesoDeclarado ? (pesoDeclarado + "g") as PesoPedido : undefined) ?? precoBlack ?? "300g";
   const precoUnitario = blocoPrincipal?.itens[0]?.precoUnitario ?? precoCompacto ??
     valor(texto.replace(/[_*]/g, "").match(/\b\d+\s*x\s*(?:R\$\s*)?([\d.,]+)\s*(?:\/\s*)?un(?:idades?)?\b/i)?.[1]);
   const itensDetalhados: ItemDetalhado[] = blocos.length
     ? blocos.flatMap((b) => b.itens)
     : temRecibo
       ? ratearItensRecibo(lerCodigos(texto), subtotalRecibo ?? 0)
-      : lerCodigos(texto).map((item) => ({
-          ...item, peso, pesoExibicao: peso, precoUnitario,
-        }));
+      : secoesPorPeso
+        ? secoesPorPeso.itens.map(item => ({ ...item, precoUnitario }))
+        : lerCodigos(texto).map((item) => ({
+            ...item, peso, pesoExibicao: peso, precoUnitario,
+          }));
 
   const itens = itensDetalhados.map(({ codigo, quantidade }) => ({ codigo, quantidade }));
   const refeicoes = blocos.find((b) => b.tipo === "refeicoes");
@@ -257,7 +316,7 @@ export function interpretarResumoWhatsapp(
   ) + (metodoEntrega === "retirada" ? 0 : taxaEntrega ?? 0));
   const descontoValor = descontoPercentual !== null
     ? centavos(bruto * descontoPercentual / 100) : (descontoFixo ?? 0);
-  const avisos = blocos.flatMap((b) => b.avisos);
+  const avisos = [...blocos.flatMap((b) => b.avisos), ...(secoesPorPeso?.avisos ?? [])];
   if (faixaCompacta) {
     const unidadesCodificadas = itens.reduce((sum, item) => sum + item.quantidade, 0);
     if (qtdCompacta !== unidadesCodificadas)
