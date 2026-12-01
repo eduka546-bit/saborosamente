@@ -2,6 +2,7 @@ import { useBlackFridayActive } from "@/lib/black-friday";
 import { getAdminProducts } from "@/lib/products.functions";
 import { usePrecosMarmita } from "@/lib/use-precos-marmita";
 import { repriceOpenCart } from "@/lib/abandoned-cart-pricing";
+import { gerarPngCarrinhoCliente, prepararImagemCarrinho } from "@/lib/carrinho-imagem-cliente";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -18,6 +19,9 @@ import {
   FilePenLine,
   ArrowLeft,
   X,
+  ImageDown,
+  Download,
+  Share2,
 } from "lucide-react";
 import { useState, useMemo, useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -78,6 +82,11 @@ function AdminCarrinhosAbandonadosPage() {
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState("todos");
   const [selectedSnapshot, setSelectedCarrinho] = useState<any>(null);
+  const [gerandoImagem, setGerandoImagem] = useState(false);
+  const [imagemCliente, setImagemCliente] = useState<{url: string; blob: Blob; id: string} | null>(null);
+  useEffect(() => {
+    return () => { if (imagemCliente?.url) URL.revokeObjectURL(imagemCliente.url); };
+  }, [imagemCliente?.url]);
   const bfActive = useBlackFridayActive();
   const tabelaPrecos = usePrecosMarmita();
   const { data: catalog = [] } = useQuery({queryKey:["abandoned-cart-price-catalog"],queryFn:getAdminProducts,staleTime:60_000});
@@ -88,7 +97,10 @@ function AdminCarrinhosAbandonadosPage() {
   useEffect(() => {
     if (!selectedCarrinho) return;
     const fecharEsc = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setSelectedCarrinho(null);
+      if (event.key === "Escape") {
+        setImagemCliente(null);
+        setSelectedCarrinho(null);
+      }
     };
     document.addEventListener("keydown", fecharEsc);
     return () => document.removeEventListener("keydown", fecharEsc);
@@ -173,6 +185,51 @@ function AdminCarrinhosAbandonadosPage() {
     const taxaConversao = total > 0 ? ((convertidos / total) * 100).toFixed(1) : "0";
     return { total, emAndamento, abandonados, convertidos, valorPerdido, taxaConversao };
   }, [carrinhosUnicos]);
+
+  const prepararPrintCarrinho = async () => {
+    if (!selectedCarrinho || gerandoImagem) return;
+    setGerandoImagem(true);
+    try {
+      // Gera uma imagem de altura variável com todos os itens, sem capturar
+      // a área rolável do celular nem expor consentimento ou status internos.
+      const resumo = prepararImagemCarrinho(selectedCarrinho, catalog);
+      const blob = await gerarPngCarrinhoCliente(resumo);
+      const url = URL.createObjectURL(blob);
+      setImagemCliente({url, blob, id: resumo.identificador});
+    } catch (erro: any) {
+      toast.error(erro?.message ?? "Não foi possível gerar a imagem do carrinho.");
+    } finally {
+      setGerandoImagem(false);
+    }
+  };
+
+  const baixarImagemCarrinho = () => {
+    if (!imagemCliente) return;
+    const a = document.createElement("a");
+    a.href = imagemCliente.url;
+    a.download = `saborosamente-carrinho-${imagemCliente.id || "cliente"}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    toast.success("Imagem completa preparada para salvar.");
+  };
+
+  const compartilharImagemCarrinho = async () => {
+    if (!imagemCliente) return;
+    const nome = `saborosamente-carrinho-${imagemCliente.id || "cliente"}.png`;
+    const arquivo = new File([imagemCliente.blob], nome, {type: "image/png"});
+    if (!navigator.share || !navigator.canShare?.({files: [arquivo]})) {
+      baixarImagemCarrinho();
+      return;
+    }
+    try {
+      await navigator.share({files: [arquivo], title: "Carrinho SaborosaMente"});
+    } catch (erro: any) {
+      // Cancelamento é uma escolha da pessoa, não é erro ou autorização
+      // para baixar sem que ela peça.
+      if (erro?.name !== "AbortError") baixarImagemCarrinho();
+    }
+  };
 
   const buildWhatsAppUrl = (carrinho: any) => {
     const phone = carrinho.telefone?.replace(/\D/g, "");
@@ -409,7 +466,7 @@ function AdminCarrinhosAbandonadosPage() {
                           size="icon"
                           className="h-8 w-8 text-gray-400 hover:text-[#5850ec]"
                           title="Ver detalhes"
-                          onClick={() => setSelectedCarrinho(data.find((raw:any)=>raw.id===c.id) ?? c)}
+                          onClick={() => { setImagemCliente(null); setSelectedCarrinho(data.find((raw:any)=>raw.id===c.id) ?? c); }}
                         >
                           <Eye size={15} />
                         </Button>
