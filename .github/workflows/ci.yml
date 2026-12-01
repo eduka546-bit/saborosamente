@@ -23,11 +23,7 @@ jobs:
           bun-version: latest
 
       - name: Install dependencies
-        run: |
-          bun install
-          echo "=== DIFF BUN LOCK PARA SINCRONIZAR ==="
-          git diff -- bun.lock | head -n 110
-          echo "=== FIM DIFF BUN LOCK ==="
+        run: bun install --frozen-lockfile
 
       - name: Verificar domínio público oficial
         run: |
