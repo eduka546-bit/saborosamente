@@ -54,6 +54,14 @@ export function useAbandonedCart({ lines, total, onExitIntent }: UseAbandonedCar
           preco: (l.subtotal ?? 0) / Math.max(1,l.quantity),
           tipo_produto: l.product?.tipo_produto ?? null,
           custom: Boolean(l.custom),
+          // Preserva a montagem escolhida pelo cliente para a imagem de
+          // confirmação; snapshots anteriores podem não ter estes detalhes.
+          customItens: l.custom && typeof l.custom === "object" &&
+            Array.isArray((l.custom as {itens?: unknown}).itens)
+            ? (l.custom as {itens: Array<{nome:string;gramatura:number;modoPreparo?:string}>}).itens.map(i => ({
+                nome: i.nome, gramatura: i.gramatura, modoPreparo: i.modoPreparo ?? "",
+              }))
+            : null,
           comboPronto: l.comboPronto ?? null,
           opcoes: l.opcoes ?? null,
           blackFridaySnapshot: isBlackFridayActive(),

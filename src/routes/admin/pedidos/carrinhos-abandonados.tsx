@@ -2,6 +2,7 @@ import { useBlackFridayActive } from "@/lib/black-friday";
 import { getAdminProducts } from "@/lib/products.functions";
 import { usePrecosMarmita } from "@/lib/use-precos-marmita";
 import { repriceOpenCart } from "@/lib/abandoned-cart-pricing";
+import { gerarPngCarrinhoCliente, prepararImagemCarrinho } from "@/lib/carrinho-imagem-cliente";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -18,6 +19,9 @@ import {
   FilePenLine,
   ArrowLeft,
   X,
+  ImageDown,
+  Download,
+  Share2,
 } from "lucide-react";
 import { useState, useMemo, useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -78,6 +82,11 @@ function AdminCarrinhosAbandonadosPage() {
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState("todos");
   const [selectedSnapshot, setSelectedCarrinho] = useState<any>(null);
+  const [gerandoImagem, setGerandoImagem] = useState(false);
+  const [imagemCliente, setImagemCliente] = useState<{url: string; blob: Blob; id: string} | null>(null);
+  useEffect(() => {
+    return () => { if (imagemCliente?.url) URL.revokeObjectURL(imagemCliente.url); };
+  }, [imagemCliente?.url]);
   const bfActive = useBlackFridayActive();
   const tabelaPrecos = usePrecosMarmita();
   const { data: catalog = [] } = useQuery({queryKey:["abandoned-cart-price-catalog"],queryFn:getAdminProducts,staleTime:60_000});
@@ -88,7 +97,10 @@ function AdminCarrinhosAbandonadosPage() {
   useEffect(() => {
     if (!selectedCarrinho) return;
     const fecharEsc = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setSelectedCarrinho(null);
+      if (event.key === "Escape") {
+        setImagemCliente(null);
+        setSelectedCarrinho(null);
+      }
     };
     document.addEventListener("keydown", fecharEsc);
     return () => document.removeEventListener("keydown", fecharEsc);
@@ -173,6 +185,51 @@ function AdminCarrinhosAbandonadosPage() {
     const taxaConversao = total > 0 ? ((convertidos / total) * 100).toFixed(1) : "0";
     return { total, emAndamento, abandonados, convertidos, valorPerdido, taxaConversao };
   }, [carrinhosUnicos]);
+
+  const prepararPrintCarrinho = async () => {
+    if (!selectedCarrinho || gerandoImagem) return;
+    setGerandoImagem(true);
+    try {
+      // Gera uma imagem de altura variável com todos os itens, sem capturar
+      // a área rolável do celular nem expor consentimento ou status internos.
+      const resumo = prepararImagemCarrinho(selectedCarrinho, catalog);
+      const blob = await gerarPngCarrinhoCliente(resumo);
+      const url = URL.createObjectURL(blob);
+      setImagemCliente({url, blob, id: resumo.identificador});
+    } catch (erro: any) {
+      toast.error(erro?.message ?? "Não foi possível gerar a imagem do carrinho.");
+    } finally {
+      setGerandoImagem(false);
+    }
+  };
+
+  const baixarImagemCarrinho = () => {
+    if (!imagemCliente) return;
+    const a = document.createElement("a");
+    a.href = imagemCliente.url;
+    a.download = `saborosamente-carrinho-${imagemCliente.id || "cliente"}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    toast.success("Imagem completa preparada para salvar.");
+  };
+
+  const compartilharImagemCarrinho = async () => {
+    if (!imagemCliente) return;
+    const nome = `saborosamente-carrinho-${imagemCliente.id || "cliente"}.png`;
+    const arquivo = new File([imagemCliente.blob], nome, {type: "image/png"});
+    if (!navigator.share || !navigator.canShare?.({files: [arquivo]})) {
+      baixarImagemCarrinho();
+      return;
+    }
+    try {
+      await navigator.share({files: [arquivo], title: "Carrinho SaborosaMente"});
+    } catch (erro: any) {
+      // Cancelamento é uma escolha da pessoa, não é erro ou autorização
+      // para baixar sem que ela peça.
+      if (erro?.name !== "AbortError") baixarImagemCarrinho();
+    }
+  };
 
   const buildWhatsAppUrl = (carrinho: any) => {
     const phone = carrinho.telefone?.replace(/\D/g, "");
@@ -409,7 +466,7 @@ function AdminCarrinhosAbandonadosPage() {
                           size="icon"
                           className="h-8 w-8 text-gray-400 hover:text-[#5850ec]"
                           title="Ver detalhes"
-                          onClick={() => setSelectedCarrinho(data.find((raw:any)=>raw.id===c.id) ?? c)}
+                          onClick={() => { setImagemCliente(null); setSelectedCarrinho(data.find((raw:any)=>raw.id===c.id) ?? c); }}
                         >
                           <Eye size={15} />
                         </Button>
@@ -448,7 +505,7 @@ function AdminCarrinhosAbandonadosPage() {
         </section>
       )}
 
-      {/* Modal de detalhes */}
+      {/* Detalhes administrativos compactos; os 20+ itens completos vão no PNG. */}
       {selectedCarrinho && typeof document !== "undefined" && createPortal(
         <div
           role="presentation"
@@ -459,138 +516,146 @@ function AdminCarrinhosAbandonadosPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="carrinho-detalhes-titulo"
-            className="flex h-[100dvh] min-h-0 w-full max-w-md flex-col bg-white shadow-2xl animate-in slide-in-from-right duration-300"
+            className="flex h-[100dvh] min-h-0 w-full max-w-xl flex-col bg-white shadow-2xl animate-in slide-in-from-right duration-300"
           >
-            <div className="z-30 flex min-h-16 shrink-0 items-center justify-between gap-3 border-b border-gray-200 bg-white px-4 py-2 pt-[max(8px,env(safe-area-inset-top))] sm:px-6">
-              <div className="min-w-0"><h2 id="carrinho-detalhes-titulo" className="text-lg font-bold text-[#5850ec] sm:text-xl">Carrinho #{String(selectedCarrinho.id).slice(0, 8).toUpperCase()}</h2><p className="text-xs text-gray-500">Visualização do pedido não finalizado</p></div>
+            <div className="z-30 flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-gray-200 bg-white px-3 py-2 pt-[max(8px,env(safe-area-inset-top))] sm:px-5">
+              <div className="min-w-0">
+                <h2 id="carrinho-detalhes-titulo" className="text-base font-extrabold text-[#064D2F] sm:text-lg">
+                  Carrinho #{String(selectedCarrinho.id).slice(0, 8).toUpperCase()}
+                </h2>
+                <p className="text-[11px] text-gray-500">Pedido ainda não finalizado</p>
+              </div>
               <button
                 type="button"
                 aria-label="Fechar detalhes do carrinho"
                 title="Fechar detalhes"
                 onClick={() => setSelectedCarrinho(null)}
-                className="grid size-11 shrink-0 place-items-center rounded-full border border-gray-200 bg-white text-[#075d3a] shadow-sm hover:bg-green-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#075d3a]"
+                className="grid size-10 shrink-0 place-items-center rounded-full border border-gray-200 bg-white text-[#064D2F] shadow-sm hover:bg-green-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#075d3a]"
               >
-                <X size={22} aria-hidden="true" />
+                <X size={21} aria-hidden="true" />
               </button>
             </div>
 
-            <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain p-4 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6">
-              {/* Cliente */}
-              <div className="bg-gray-50 rounded-2xl p-4 space-y-1">
-                <p className="font-bold text-gray-900">{selectedCarrinho.nome ?? "Anônimo"}</p>
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3 pb-4 sm:p-4">
+              <div className="space-y-0.5 rounded-xl bg-gray-50 px-3 py-2.5">
+                <p className="text-sm font-bold leading-5 text-gray-900">{selectedCarrinho.nome ?? "Anônimo"}</p>
                 {selectedCarrinho.telefone && (
-                  <p className="text-sm text-gray-500">📞 {selectedCarrinho.telefone}</p>
+                  <p className="text-xs text-gray-600">📞 {selectedCarrinho.telefone}</p>
                 )}
                 {selectedCarrinho.email && (
-                  <p className="text-sm text-gray-500">✉️ {selectedCarrinho.email}</p>
+                  <p className="break-all text-xs text-gray-500">✉️ {selectedCarrinho.email}</p>
                 )}
-                <p className="pt-2 text-xs font-semibold text-gray-500">
-                  Consentimento para recuperação:{" "}
-                  <span
-                    className={
-                      selectedCarrinho.recuperacao_whatsapp_consentimento
-                        ? "text-green-600"
-                        : "text-gray-400"
-                    }
-                  >
-                    {selectedCarrinho.recuperacao_whatsapp_consentimento ? "Sim" : "Não"}
-                  </span>
-                </p>
-                <p className="text-xs text-gray-400 pt-1">
-                  Última atividade: {format(new Date(selectedCarrinho.updated_at ?? selectedCarrinho.created_at), "dd/MM/yyyy 'às' HH:mm", {
-                    locale: ptBR,
-                  })}
+                <p className="pt-1 text-[11px] text-gray-400">
+                  Última atividade: {format(new Date(selectedCarrinho.updated_at ?? selectedCarrinho.created_at), "dd/MM/yyyy 'às' HH:mm", {locale: ptBR})}
                 </p>
               </div>
 
-              {/* Itens */}
-              <div>
-                <p className="text-xs font-bold uppercase text-gray-400 mb-3">Itens do pedido</p>
-                <div className="space-y-2">
-                  {(selectedCarrinho.itens as any[]).map((item: any, i: number) => (
-                    <div key={i} className="flex items-center gap-3 bg-white rounded-xl border p-3">
+              <section aria-label="Itens do carrinho">
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#064D2F]">Itens escolhidos</h3>
+                  <span className="shrink-0 text-[11px] font-medium text-gray-500">
+                    {Array.isArray(selectedCarrinho.itens) ? selectedCarrinho.itens.length : 0} linhas · {
+                      (Array.isArray(selectedCarrinho.itens) ? selectedCarrinho.itens : []).reduce((sum:number, item:any) => sum + itemQuantidade(item), 0)
+                    } unidades
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {(Array.isArray(selectedCarrinho.itens) ? selectedCarrinho.itens : []).map((item: any, i: number) => (
+                    <div key={i} className="flex items-center gap-2 rounded-lg border border-[#e0e8df] bg-white px-2.5 py-2">
                       {item.imagem && (
-                        <img
-                          src={item.imagem}
-                          className="h-10 w-10 rounded-lg object-cover border"
-                          alt=""
-                        />
+                        <img src={item.imagem} className="size-8 shrink-0 rounded-md border object-cover" alt="" loading="lazy" />
                       )}
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold text-gray-900 truncate">
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words text-[12px] font-semibold leading-4 text-gray-900">
                           {item.nome ?? item.productId}
                         </p>
-                        <p className="mt-1 text-xs text-gray-500">
-                          {itemQuantidade(item)} {itemQuantidade(item) === 1 ? "unidade" : "unidades"}{itemTamanho(item) ? ` · ${itemTamanho(item)}` : ""} · {moeda(itemPrecoUnitario(item))} cada
+                        <p className="mt-0.5 text-[11px] leading-4 text-gray-500">
+                          {itemQuantidade(item)}×{itemTamanho(item) ? ` · ${itemTamanho(item)}` : ""} · {moeda(itemPrecoUnitario(item))} cada
                         </p>
                       </div>
-                      <p className="text-sm font-bold text-green-700">
-                        {moeda(itemSubtotal(item))}
-                      </p>
+                      <p className="shrink-0 text-xs font-bold text-[#064D2F]">{moeda(itemSubtotal(item))}</p>
                     </div>
                   ))}
                 </div>
-              </div>
-
-              {/* Total e cupom */}
-              <div className="border-t pt-4 flex items-center justify-between">
-                <p className="font-bold text-gray-700">Total</p>
-                <p className="text-xl font-black text-[#5850ec]">
-                  {moeda(selectedCarrinho.valor_total)}
-                </p>
-              </div>
+              </section>
 
               {!bfActive && selectedCarrinho.cupom_oferta && (
-                <div className="bg-[#5850ec]/5 rounded-xl p-3 text-center">
-                  <p className="text-xs text-gray-500 mb-1">Cupom gerado pelo exit intent</p>
-                  <p className="font-black tracking-widest text-[#5850ec]">
-                    {selectedCarrinho.cupom_oferta}
-                  </p>
+                <div className="rounded-lg bg-[#064D2F]/5 px-3 py-2 text-center text-xs text-gray-600">
+                  Cupom do carrinho: <strong className="text-[#064D2F]">{selectedCarrinho.cupom_oferta}</strong>
                 </div>
               )}
 
-              {/* Ações */}
               {selectedCarrinho.status === "abandonado" && selectedCarrinho.recuperacao_whatsapp_consentimento && buildWhatsAppUrl(selectedCarrinho) && (
-                <a
-                  href={buildWhatsAppUrl(selectedCarrinho)!}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <Button
-                    className="w-full bg-green-500 hover:bg-green-600 text-white gap-2"
-                    onClick={() => {
-                      if (selectedCarrinho.status === "abandonado") {
-                        markRecuperadoMutation.mutate(selectedCarrinho.id);
-                      }
-                    }}
-                  >
-                    <MessageCircle size={16} />
-                    Entrar em contato via WhatsApp
+                <a href={buildWhatsAppUrl(selectedCarrinho)!} target="_blank" rel="noopener noreferrer">
+                  <Button className="mt-1 w-full gap-2 bg-green-600 text-white hover:bg-green-700"
+                    onClick={() => { if (selectedCarrinho.status === "abandonado") markRecuperadoMutation.mutate(selectedCarrinho.id); }}>
+                    <MessageCircle size={16} /> Entrar em contato via WhatsApp
                   </Button>
                 </a>
               )}
-
               {selectedCarrinho.status === "abandonado" && (
-                <Button
-                  variant="outline"
-                  className="w-full gap-2"
-                  onClick={() => {
-                    markRecuperadoMutation.mutate(selectedCarrinho.id);
-                  }}
-                >
-                  <CheckCircle2 size={16} className="text-yellow-500" />
-                  Marcar como recuperado (sem WA)
+                <Button variant="outline" className="w-full gap-2" onClick={() => markRecuperadoMutation.mutate(selectedCarrinho.id)}>
+                  <CheckCircle2 size={16} className="text-yellow-500" /> Marcar como recuperado (sem WA)
                 </Button>
               )}
-
               {selectedCarrinho.status === "recuperado" && (
                 <Button asChild className="w-full gap-2 bg-[#075d3a] text-white hover:bg-[#064c30]">
                   <Link to="/admin/pedidos/whatsapp" search={{ carrinho: selectedCarrinho.id } as any}>
-                    <FilePenLine size={16} />
-                    Lançar pedido manual
+                    <FilePenLine size={16} /> Lançar pedido manual
                   </Link>
                 </Button>
               )}
+            </div>
+
+            <div className="shrink-0 space-y-2 border-t border-[#dbe7de] bg-white px-3 py-2.5 pb-[max(12px,env(safe-area-inset-bottom))] sm:px-4">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-bold text-gray-700">Total</p>
+                <p className="text-lg font-extrabold text-[#064D2F]">{moeda(selectedCarrinho.valor_total)}</p>
+              </div>
+              <Button
+                type="button"
+                disabled={gerandoImagem || !Array.isArray(selectedCarrinho.itens) || selectedCarrinho.itens.length === 0}
+                onClick={() => void prepararPrintCarrinho()}
+                className="h-11 w-full gap-2 bg-[#064D2F] font-bold text-white hover:bg-[#003923]"
+              >
+                {gerandoImagem ? <Loader2 size={18} className="animate-spin" /> : <ImageDown size={18} />}
+                {gerandoImagem ? "Preparando imagem..." : "Gerar imagem completa para o cliente"}
+              </Button>
+              <p className="text-center text-[10px] text-gray-500">Todos os itens e o total em uma única imagem, mesmo acima de 20 linhas.</p>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
+
+      {/* Prévia exata da imagem que será compartilhada com o cliente. */}
+      {imagemCliente && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 z-[100020] flex items-center justify-center bg-black/75 p-0 sm:p-4">
+          <div role="dialog" aria-modal="true" aria-label="Imagem completa do carrinho para o cliente"
+            className="flex h-[100dvh] w-full max-w-2xl flex-col overflow-hidden bg-white shadow-2xl sm:h-[95dvh] sm:rounded-2xl">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3">
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-[#064D2F]">Imagem pronta para o cliente</h2>
+                <p className="text-[11px] text-gray-500">A imagem inclui a lista inteira, não apenas a área visível.</p>
+              </div>
+              <button type="button" aria-label="Fechar imagem" onClick={() => setImagemCliente(null)}
+                className="grid size-10 shrink-0 place-items-center rounded-full border text-[#064D2F]">
+                <X size={19} />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto bg-[#F8F7EF] p-2 sm:p-4">
+              <img src={imagemCliente.url} alt="Imagem completa da seleção de refeições com todos os itens e total"
+                className="mx-auto block h-auto w-full max-w-[540px] shadow-md" />
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-2 border-t bg-white p-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+              <Button type="button" className="h-11 flex-1 gap-2 bg-[#064D2F] text-white hover:bg-[#003923]"
+                onClick={() => void compartilharImagemCarrinho()}>
+                <Share2 size={17} /> Compartilhar imagem
+              </Button>
+              <Button type="button" variant="outline" className="h-11 flex-1 gap-2"
+                onClick={baixarImagemCarrinho}>
+                <Download size={17} /> Baixar PNG
+              </Button>
             </div>
           </div>
         </div>,
