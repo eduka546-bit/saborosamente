@@ -26,6 +26,9 @@ type Necessidade = {
   item: any;
   pratos: string[];
   qb: boolean;
+  manual?: boolean;
+  batatasFracionadas?: number;
+  gramasBatataPorcao?: number;
 };
 
 type Props = {
