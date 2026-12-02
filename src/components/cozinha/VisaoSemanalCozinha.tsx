@@ -1,3 +1,4 @@
+import { notaBatatas, notaCompraBatatas } from "@/lib/cozinha-batatas";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -192,8 +193,11 @@ export function VisaoSemanalCozinha({
     for (const dia of dias) {
       for (const linha of dia.ingredientes) {
         const chave = `${linha.id}:${linha.unidade}`;
-        const atual = mapa.get(chave) || { ...linha, quantidade: 0, qb: false, pratos: [], dias: [] };
+        const atual = mapa.get(chave) || { ...linha, quantidade: 0, qb: false, pratos: [], dias: [], batatasFracionadas:0, gramasBatataPorcao:0 };
         atual.quantidade += quantidade(linha.quantidade);
+        atual.batatasFracionadas = (atual.batatasFracionadas || 0) + (linha.batatasFracionadas || 0);
+        atual.gramasBatataPorcao = (atual.gramasBatataPorcao || 0) + (linha.gramasBatataPorcao || 0);
+        atual.manual = atual.manual || linha.manual;
         atual.qb = atual.qb || linha.qb;
         atual.pratos = Array.from(new Set([...atual.pratos, ...linha.pratos]));
         atual.dias.push({ data: dia.data, quantidade: quantidade(linha.quantidade), manualId: linha.manualId });
@@ -533,7 +537,7 @@ export function VisaoSemanalCozinha({
                 <EditarQuantidadeIngrediente data={dia.data} linha={linha} controle={manuaisPeriodo} catalogo={catalogoIngredientes} />
               </div>
             </div>
-            <b className="shrink-0 pt-1.5 text-xs text-[#087443] sm:text-sm">{linha.quantidade > 0 ? formatarQuantidade(linha.quantidade, linha.unidade, linha.item?.nome) : linha.qb ? "QB · conferir" : "0"}</b>
+            <b className="shrink-0 pt-1.5 text-xs text-[#087443] sm:text-sm">{linha.quantidade > 0 ? formatarQuantidade(linha.quantidade, linha.unidade, linha.item?.nome) : linha.qb ? "QB · conferir" : "0"}{notaBatatas(linha)&&<small className="block">{notaBatatas(linha)}</small>}</b>
           </div>)}</div>}
       </article>)}
     </div>}
@@ -569,9 +573,9 @@ export function VisaoSemanalCozinha({
                   )}</div>
                 </details>
               </td>
-              <td className="px-3 py-2.5 text-right font-semibold">{linha.quantidade > 0 ? formatarQuantidade(linha.quantidade, linha.unidade, linha.item?.nome) : "QB"}</td>
+              <td className="px-3 py-2.5 text-right font-semibold">{linha.quantidade > 0 ? formatarQuantidade(linha.quantidade, linha.unidade, linha.item?.nome) : "QB"}{notaBatatas(linha)&&<small className="block text-[#087443]">{notaBatatas(linha)}</small>}</td>
               <td className="px-3 py-2.5 text-right">{linha.id.startsWith("avulso:") ? <span className="text-xs text-amber-800">Sem cadastro</span> : formatarQuantidade(linha.disponivel, linha.unidade, linha.item?.nome)}</td>
-              <td className="px-3 py-2.5 text-right font-bold text-[#087443]">{linha.comprar > 0 ? formatarQuantidade(linha.comprar, linha.unidade, linha.item?.nome) : linha.qb && linha.quantidade <= 0 ? "Conferir QB" : "—"}</td>
+              <td className="px-3 py-2.5 text-right font-bold text-[#087443]">{linha.comprar > 0 ? formatarQuantidade(linha.comprar, linha.unidade, linha.item?.nome) : linha.qb && linha.quantidade <= 0 ? "Conferir QB" : "—"}{notaCompraBatatas(linha,linha.disponivel)&&<small className="block">{notaCompraBatatas(linha,linha.disponivel)}</small>}</td>
             </tr>)}</tbody>
           </table>
         </div>}
