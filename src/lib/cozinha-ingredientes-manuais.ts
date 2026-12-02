@@ -17,6 +17,8 @@ export type NecessidadeCozinha = {
   item: { nome: string; [key: string]: any };
   pratos: string[];
   qb: boolean;
+  batatasFracionadas?: number;
+  gramasBatataPorcao?: number;
   manual?: boolean;
   manualId?: string;
   ajusteId?: string;
