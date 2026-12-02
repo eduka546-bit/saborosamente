@@ -1,3 +1,4 @@
+import { notaBatatas, notaCompraBatatas } from "@/lib/cozinha-batatas";
 import { useMemo, useState } from "react";
 import { Printer, ShoppingCart } from "lucide-react";
 
@@ -89,6 +90,7 @@ export function ListaCompras({ dataProducao, necessidades = [], estoque = [] }: 
                   <div className="min-w-0"><b className="block break-words">{x.item?.nome}</b>{x.manual && <small className="mt-0.5 block font-semibold text-[#a16207]">Incluído ou ajustado manualmente</small>}{x.pratos?.length ? <p className="mt-1 break-words text-[11px] text-[#62766b]">Usado em: {x.pratos.join(" · ")}</p> : null}</div>
                   <b className="shrink-0 text-[#087443]">{x.qb ? "conferir" : x.comprar > 0 ? formatarQtd(x.comprar, x.unidade) : "—"}</b>
                 </div>
+                {notaBatatas(x) && <p className="mt-2 text-xs font-bold text-[#087443]">Necessário: {notaBatatas(x)}. Comprar: {notaCompraBatatas(x,x.disponivel)}.</p>}
                 <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
                   <div className="rounded-lg bg-[#f4f8f4] p-2"><span className="text-[#62766b]">Necessário</span><b className="mt-0.5 block">{x.qb ? "a gosto" : formatarQtd(x.necessario, x.unidade)}</b></div>
                   <div className="rounded-lg bg-[#f4f8f4] p-2"><span className="text-[#62766b]">Em estoque</span><b className="mt-0.5 block">{x.semCadastro ? "Sem cadastro" : formatarQtd(x.disponivel, x.unidade)}</b></div>
@@ -104,9 +106,9 @@ export function ListaCompras({ dataProducao, necessidades = [], estoque = [] }: 
                 {visiveis.map((x: any) => (
                   <tr key={`${x.id}:${x.unidade}`} className="border-t border-[#edf1ed]">
                     <td className="px-4 py-3"><div className="font-bold">{x.item?.nome}</div>{x.manual && <div className="text-[11px] font-semibold text-[#a16207]">Manual</div>}{x.pratos?.length ? <div className="mt-0.5 text-xs text-[#62766b]">Usado em: {x.pratos.join(" · ")}</div> : null}</td>
-                    <td className="px-4 py-3 font-semibold">{x.qb ? "a gosto" : formatarQtd(x.necessario, x.unidade)}</td>
+                    <td className="px-4 py-3 font-semibold">{x.qb ? "a gosto" : formatarQtd(x.necessario, x.unidade)}{notaBatatas(x)&&<small className="block text-[#087443]">{notaBatatas(x)}</small>}</td>
                     <td className="px-4 py-3">{x.semCadastro ? "Sem cadastro" : formatarQtd(x.disponivel, x.unidade)}</td>
-                    <td className="px-4 py-3"><strong>{x.qb ? "conferir estoque" : x.comprar > 0 ? formatarQtd(x.comprar, x.unidade) : "—"}</strong></td>
+                    <td className="px-4 py-3"><strong>{x.qb ? "conferir estoque" : x.comprar > 0 ? formatarQtd(x.comprar, x.unidade) : "—"}</strong>{notaCompraBatatas(x,x.disponivel)&&<small className="block font-bold text-[#087443]">{notaCompraBatatas(x,x.disponivel)}</small>}</td>
                     <td className="px-4 py-3 text-right font-bold">{x.qb || x.semCadastro ? "—" : dinheiro(x.custoEstimado)}</td>
                   </tr>
                 ))}

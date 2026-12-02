@@ -10,6 +10,7 @@ import { SugestoesProducaoSinergia } from "@/components/cozinha/SugestoesProduca
 import { EmbalagensManager } from "@/components/cozinha/EmbalagensManager";
 import { DemandaProducao } from "@/components/cozinha/DemandaProducao";
 import { ListaCompras } from "@/components/cozinha/ListaCompras";
+import { ehBatataInglesa, receitaComArrozEBatata, batatasPorTamanho, batatasPorMontagem, textoBatatasInteiras, notaBatatas } from "@/lib/cozinha-batatas";
 import { auditarRendimentosTeoricos } from "@/lib/cozinha-auditoria";
 import { VisaoSemanalCozinha } from "@/components/cozinha/VisaoSemanalCozinha";
 import { periodoComDuracao, type PeriodoProducao } from "@/lib/cozinha-periodo";
@@ -362,7 +363,9 @@ function CozinhaPage() {
   // Mesma rotina de matérias-primas para a ficha diária e cada dia da semana.
   // Jamais calcular uma preparação com produções de dias diferentes.
   const calcularNecessidades = useCallback((linhasProducao: any[]) => {
-    const mapa = new Map<string, { id: string; quantidade: number; pratos: string[]; unidade: "g" | "un" | "L"; item: any; qb: boolean }>();
+    const mapa = new Map<string, { id: string; quantidade: number; pratos: string[]; unidade: "g" | "un" | "L"; item: any; qb: boolean; batatasFracionadas?: number; gramasBatataPorcao?: number }>();
+    let batatasLinha = 0;
+    let batataContabilizada = false;
     const unidadeItemPreparacao = (item: any): "g" | "un" | "L" => {
       if (item?.preparacao_componente_id) return "g";
       const ingrediente = ing.get(item?.ingrediente_id) as any;
@@ -381,7 +384,11 @@ function CozinhaPage() {
       const item = ing.get(id);
       if (!item || !Number.isFinite(q) || (q <= 0 && !qb)) return;
       const chave = `${id}:${unidade}`;
-      const atual = mapa.get(chave) || { id, quantidade: 0, pratos: [], unidade, item, qb: false };
+      const atual = mapa.get(chave) || { id, quantidade: 0, pratos: [] as string[], unidade, item, qb: false, batatasFracionadas: 0, gramasBatataPorcao: 0 };
+      if (batatasLinha > 0 && q > 0 && unidade === "g" && ehBatataInglesa(item.nome)) {
+        atual.gramasBatataPorcao = (atual.gramasBatataPorcao || 0) + q;
+        if (!batataContabilizada) { atual.batatasFracionadas = (atual.batatasFracionadas || 0) + batatasLinha; batataContabilizada = true; }
+      }
       const consolidado = acumularQuantidadeComQB(atual, q, qb);
       atual.quantidade = consolidado.quantidade;
       atual.qb = consolidado.qb;
@@ -451,6 +458,8 @@ function CozinhaPage() {
       const multiplicador = n(p.quantidade_planejada);
       const linhasReceita = itensRec.get(r.id) || [];
       const montagemReceita = itensMontagem.get(r.id) || [];
+      batatasLinha = receitaComArrozEBatata(montagemReceita) ? multiplicador * batatasPorTamanho(p.gramatura) : 0;
+      batataContabilizada = false;
       const preparacoesVinculadas = (Array.isArray(r.preparacoes) ? r.preparacoes : [])
         .map((ref: any) => prep.get(ref?.id))
         .filter(Boolean);
@@ -872,6 +881,7 @@ function CozinhaPage() {
                       <p className="mt-2 text-2xl font-black text-[#087443]">
                         {x.qb ? "a gosto" : formatarQuantidadeProducao(x.quantidade, x.unidade, x.item?.nome)}
                       </p>
+                      {notaBatatas(x) && <p className="mt-1 text-sm font-bold text-[#087443]">{notaBatatas(x)}</p>}
                       <p className="mt-2 text-xs text-[#62766b]">
                         Usado em: {x.pratos.join(" · ")}
                       </p>
@@ -897,7 +907,7 @@ function CozinhaPage() {
                       {separarAjustado.map((x) => (
                         <div key={`pdf-${x.id}-${x.unidade}`} className="grid min-w-0 items-center border-t border-[#dbe7dd] px-2 py-2 text-[13px] sm:px-3 sm:text-sm" style={{gridTemplateColumns:"minmax(260px,1fr) 150px 1fr"}}>
                           <b>{x.item.nome}</b>
-                          <b className="text-[#087443]">{x.qb ? "QB · a gosto" : formatarQuantidadeProducao(x.quantidade, x.unidade, x.item?.nome)}</b>
+                          <b className="text-[#087443]">{x.qb ? "QB · a gosto" : formatarQuantidadeProducao(x.quantidade, x.unidade, x.item?.nome)}{notaBatatas(x) && <small className="block">{notaBatatas(x)}</small>}</b>
                           <span className="text-xs text-[#62766b]">{(x.pratos || []).map((nome: string) => String(nome).match(/\b([A-Z]{2}\d{2})\b/)?.[1] || nome).join(" · ")}</span>
                         </div>
                       ))}
@@ -2120,8 +2130,15 @@ function FichaProducaoDiaModal({ dataProducao, producoes, produtos, receitas, mo
     }
     descontarPreparacaoPronta(grupo.prep.id, jaPronto);
   });
+  const batatasRestantes = preparacoesConsolidadas.filter((g:any)=>normalizarNomeIngrediente(g.prep.nome)==="batata rustica").reduce((total:number,g:any)=>total+g.pratos.reduce((s:number,pr:any)=>{
+    const prato=pratos.find((p:any)=>p.produto.id===pr.produto_id);
+    const qtd=prato?batatasPorMontagem(prato.montagem,pr.q):0;
+    const pronto=Math.min(pr.total,n(preparoPronto[`${g.prep.id}:${pr.produto_id}`]));
+    return s+(pr.total>0?qtd*Math.max(0,1-pronto/pr.total):0);
+  },0),0);
   const ingredientesDiaAjustados = (separar as any[]).map((x:any) => ({
     ...x,
+    ...(ehBatataInglesa(x.item?.nome) && x.batatasFracionadas > 0 ? {batatasFracionadas:batatasRestantes, manual:ingredienteAjustado[`${x.id}:${x.unidade}`]!==undefined} : {}),
     quantidade: x.qb ? x.quantidade : Math.max(0, ingredienteAjustado[`${x.id}:${x.unidade}`] ?? quantidadeRestante(n(x.quantidade), descontosIngredientes.get(`${x.id}:${x.unidade}`) || 0)),
     quantidadeCalculada: x.qb ? x.quantidade : quantidadeRestante(n(x.quantidade), descontosIngredientes.get(`${x.id}:${x.unidade}`) || 0),
   }));
@@ -2190,7 +2207,7 @@ function FichaProducaoDiaModal({ dataProducao, producoes, produtos, receitas, mo
         <div className="border border-[#dbe7dd] bg-white">
           <div className="prep-table-header print-table-header hidden bg-[#173a2d] px-3 py-2 text-xs font-bold text-white md:grid md:grid-cols-[170px_minmax(0,1fr)_minmax(0,1fr)]"><span>Preparação</span><span>Quantidade / ingredientes</span><span>Modo de preparo</span></div>
           {preparacoesConsolidadas.filter((g:any)=>!ehMassaPanqueca(g.prep)).map((g:any)=>{const jaPronto=g.pratos.reduce((s:number,pr:any)=>s+Math.min(pr.total,n(preparoPronto[`${g.prep.id}:${pr.produto_id}`])),0); const produzir=Math.max(0,g.total-jaPronto); const escala=g.total>0?produzir/g.total:0; const rendimento=n(g.prep.rendimento_final_g); const fator=rendimento>0?produzir/rendimento:0; const itens=(itensPreparacao.get(g.prep.id)||[]) as any[]; const cadastroIncompleto=!g.ingredienteBase&&!(rendimento>0); const fatorRecuperado=cadastroIncompleto?fatorRecuperadoGrupo(itens,g)*escala:0; return <div key={g.prep.id} className="print-prep-row grid min-w-0 grid-cols-1 border-t border-[#dbe7dd] text-sm md:grid-cols-[170px_minmax(0,1fr)_minmax(0,1fr)]">
-            <div className="min-w-0 bg-[#f8fbf7] p-2.5 md:bg-white"><b className="block break-words text-base leading-tight md:text-sm">{capitalizarNomeCozinha(g.prep.nome)}</b>{g.ingredienteBase&&<p className="text-xs font-black uppercase text-[#527164]">Ingrediente-base</p>}<p className="text-xs text-[#62766b]">Produzir <b className="text-[#087443]">{normalizarNomeIngrediente(g.prep.nome)==="almondegas" ? `${Math.ceil(produzir/40).toLocaleString("pt-BR")} almôndegas de 50 g cruas · ${formatPeso(Math.ceil(produzir/40)*50)} de mistura crua · ${formatPeso(produzir)} prontos (40 g/un. na montagem)` : formatPeso(produzir)}</b></p>{jaPronto>0&&<p className="text-xs font-bold text-[#087443]">Já pronto: {formatPeso(jaPronto)}</p>}{cadastroIncompleto&&<p className="text-xs font-bold text-amber-700">Rendimento-base ausente · quantidades recuperadas da ficha do prato</p>}</div>
+            <div className="min-w-0 bg-[#f8fbf7] p-2.5 md:bg-white"><b className="block break-words text-base leading-tight md:text-sm">{capitalizarNomeCozinha(g.prep.nome)}</b>{g.ingredienteBase&&<p className="text-xs font-black uppercase text-[#527164]">Ingrediente-base</p>}<p className="text-xs text-[#62766b]">Produzir <b className="text-[#087443]">{normalizarNomeIngrediente(g.prep.nome)==="almondegas" ? `${Math.ceil(produzir/40).toLocaleString("pt-BR")} almôndegas de 50 g cruas · ${formatPeso(Math.ceil(produzir/40)*50)} de mistura crua · ${formatPeso(produzir)} prontos (40 g/un. na montagem)` : formatPeso(produzir)}</b></p>{normalizarNomeIngrediente(g.prep.nome)==="batata rustica"&&batatasRestantes>0&&<p className="mt-1 text-xs font-bold text-[#087443]">Separar {textoBatatasInteiras(batatasRestantes)} para os pratos com arroz (cortar em 4).</p>}{jaPronto>0&&<p className="text-xs font-bold text-[#087443]">Já pronto: {formatPeso(jaPronto)}</p>}{cadastroIncompleto&&<p className="text-xs font-bold text-amber-700">Rendimento-base ausente · quantidades recuperadas da ficha do prato</p>}</div>
             <div className="min-w-0 border-t border-[#dbe7dd] p-2.5 md:border-l md:border-t-0"><p className="text-xs font-black uppercase text-[#527164]">Separar por prato</p>{g.pratos.map((pr:any)=>{const chave=`${g.prep.id}:${pr.produto_id}`; const pronto=Math.min(pr.total,n(preparoPronto[chave])); const falta=Math.max(0,pr.total-pronto); return <div key={pr.produto_id}><p><b>{pr.rotulo}</b>: {formatPeso(pr.total)}{normalizarNomeIngrediente(g.prep.nome)==="almondegas"&&` · ${Math.round(pr.total/40).toLocaleString("pt-BR")} almôndegas`}{pronto>0?` · já pronto ${formatPeso(pronto)}`:""}</p><div data-screen-only className="mt-1 flex flex-col gap-1 sm:flex-row sm:flex-wrap"><button className="w-full rounded-lg border border-[#b9d4c2] px-2 py-1.5 text-xs font-bold text-[#087443] sm:w-auto" onClick={()=>{const valor=window.prompt(`Quanto de ${g.prep.nome} já está pronto para ${pr.rotulo}? (em gramas)`,String(pronto)); if(valor!==null)setPreparoPronto((atual)=>({...atual,[chave]:Math.min(pr.total,Math.max(0,n(String(valor).replace(',','.'))))}));}}>Alterar quantidade pronta</button><button className="w-full rounded-lg border border-red-200 px-2 py-1.5 text-xs font-bold text-red-600 sm:w-auto" onClick={()=>setPreparoPronto((atual)=>({...atual,[chave]:pr.total}))}>Retirar este preparo</button>{pronto>0&&<button className="w-full rounded-lg border px-2 py-1.5 text-xs sm:w-auto" onClick={()=>setPreparoPronto((atual)=>({...atual,[chave]:0}))}>Restaurar</button>}</div>{pronto>0&&<p className="text-xs text-[#62766b]">Falta produzir: {formatPeso(falta)}</p>}</div>})}<p className="mt-1 text-xs font-black uppercase text-[#527164]">Ingredientes do lote</p>{produzir<=0?<p className="font-bold text-[#087443]">Nada a produzir · preparo já disponível</p>:g.ingredienteBase?<p><b>{g.ingredienteBase.nome}</b>: {formatarQuantidadeProducao(g.bruto*escala,g.ingredienteBase.unidade_medida==="un"?"un":"g",g.ingredienteBase.nome)} <span className="text-xs text-[#62766b]">(cru)</span></p>:!itens.length?<p className="font-bold text-red-600">REVISAR CADASTRO · ingredientes não informados</p>:itens.map((item:any)=><p key={item.id}>{fmtItemPrepExato(item,g,fatorRecuperado,escala,fator)}</p>)}</div>
             <div className="min-w-0 border-t border-[#dbe7dd] p-2.5 md:border-l md:border-t-0"><p className="mb-1 text-xs font-black uppercase text-[#527164] md:hidden">Modo de preparo</p><p className="whitespace-pre-line break-words text-sm leading-snug">{escalarVolumesModoPreparo(textoCozinha(g.prep.modo_preparo), cadastroIncompleto ? fatorRecuperado : fator).replace(/\\n/g,"\n") || "Modo de preparo não informado."}</p></div>
           </div>})}
@@ -2230,7 +2247,7 @@ function FichaProducaoDiaModal({ dataProducao, producoes, produtos, receitas, mo
               <b className="block break-words">{x.item?.nome}</b>
               {!x.qb&&<div data-screen-only className="mt-1 flex flex-wrap gap-1"><button className="rounded-lg border border-[#b9d4c2] px-2 py-1 text-xs font-bold text-[#087443]" onClick={()=>{const valor=window.prompt(`Quantidade disponível de ${x.item?.nome} (${normalizarNomeIngrediente(x.item?.nome)==="leite"?"L":x.unidade}):`,String(normalizarNomeIngrediente(x.item?.nome)==="leite"&&x.unidade!=="L"?x.quantidade/1000:x.quantidade));if(valor!==null)setIngredienteAjustado((atual)=>({...atual,[chave]:Math.max(0,n(String(valor).replace(',','.')))*(normalizarNomeIngrediente(x.item?.nome)==="leite"&&x.unidade!=="L"?1000:1)}));}}>Editar ingrediente</button>{editado&&<button className="rounded-lg border px-2 py-1 text-xs" onClick={()=>setIngredienteAjustado((atual)=>{const novo={...atual};delete novo[chave];return novo;})}>Restaurar</button>}</div>}
             </div>
-            <div className="whitespace-nowrap text-right md:text-left"><b className="text-[#087443]">{x.qb?"QB · a gosto":formatarQuantidadeProducao(x.quantidade,x.unidade,x.item?.nome)}</b>{zerado&&<p className="text-xs font-bold text-[#62766b]">já disponível</p>}{editado&&<p className="text-xs font-bold text-amber-700">necessário: {formatarQuantidadeProducao(x.quantidadeCalculada,x.unidade,x.item?.nome)}</p>}</div>
+            <div className="whitespace-nowrap text-right md:text-left"><b className="text-[#087443]">{x.qb?"QB · a gosto":formatarQuantidadeProducao(x.quantidade,x.unidade,x.item?.nome)}</b>{notaBatatas(x)&&<p className="text-xs font-bold text-[#087443] whitespace-normal">{notaBatatas(x)}</p>}{zerado&&<p className="text-xs font-bold text-[#62766b]">já disponível</p>}{editado&&<p className="text-xs font-bold text-amber-700">necessário: {formatarQuantidadeProducao(x.quantidadeCalculada,x.unidade,x.item?.nome)}</p>}</div>
             <span className="col-span-2 min-w-0 break-words text-[11px] leading-snug text-[#62766b] md:col-span-1 md:text-xs"><span className="font-bold md:hidden">Usado em: </span>{pratosUsados.join(" · ")||"—"}</span>
           </div>})}
         </div>
@@ -2543,7 +2560,7 @@ function FichaProducaoModal({ produto, dataProducao, producoes, receita, montage
 
         <div className="mt-4 space-y-4">
           {preparoDetalhado.length > 0 ? preparoDetalhado.map((grupo:any,grupoIdx:number)=><article key={`${grupo.nome}-${grupoIdx}`} className="border border-[#dbe7dd] bg-white">
-            <div className="bg-[#173a2d] px-3 py-2 text-sm font-black text-white">{grupoIdx+1}. {grupo.nome}</div>{normalizarNomeIngrediente(grupo.prep.nome).includes("massa panqueca")&&<p className="px-3 pt-3 font-bold text-[#087443]">Produzir {Math.round(fatorLoteMassaPanqueca(quantidades)*30).toLocaleString("pt-BR")} panquecas de 25 g · 1/2/3 unidades nas marmitas de 200/300/400 g</p>}{normalizarNomeIngrediente(grupo.prep.nome)==="almondegas"&&<p className="px-3 pt-3 font-bold text-[#087443]">Produzir {Math.round((montagemTotal.find((m:any)=>mesmo(m.nome,grupo.prep.nome))?.total||0)/40).toLocaleString("pt-BR")} almôndegas de 50 g cruas · referência de 40 g prontas na montagem · 2/3/4 unidades nas marmitas de 200/300/400 g</p>}
+            <div className="bg-[#173a2d] px-3 py-2 text-sm font-black text-white">{grupoIdx+1}. {grupo.nome}</div>{normalizarNomeIngrediente(grupo.prep.nome).includes("massa panqueca")&&<p className="px-3 pt-3 font-bold text-[#087443]">Produzir {Math.round(fatorLoteMassaPanqueca(quantidades)*30).toLocaleString("pt-BR")} panquecas de 25 g · 1/2/3 unidades nas marmitas de 200/300/400 g</p>}{normalizarNomeIngrediente(grupo.prep.nome)==="almondegas"&&<p className="px-3 pt-3 font-bold text-[#087443]">Produzir {Math.round((montagemTotal.find((m:any)=>mesmo(m.nome,grupo.prep.nome))?.total||0)/40).toLocaleString("pt-BR")} almôndegas de 50 g cruas · referência de 40 g prontas na montagem · 2/3/4 unidades nas marmitas de 200/300/400 g</p>}{normalizarNomeIngrediente(grupo.prep.nome)==="batata rustica"&&batatasPorMontagem(montagem,quantidades)>0&&<p className="px-3 pt-3 font-bold text-[#087443]">Separar {textoBatatasInteiras(batatasPorMontagem(montagem,quantidades))} (cortar em 4).</p>}
             <div className="grid gap-4 p-3 lg:grid-cols-[minmax(230px,.85fr)_minmax(0,1.4fr)]">
               <div className="rounded-xl bg-[#f4f8f4] p-3">
                 <p className="text-xs font-black uppercase tracking-wide text-[#527164]">Ingredientes e quantidades para este lote</p>
