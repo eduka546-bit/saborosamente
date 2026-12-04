@@ -128,6 +128,7 @@ function PerfilPage() {
     bairro: "",
     rua: "",
     numero: "",
+    referencia: "",
     complemento: "",
     cep: "",
   });
@@ -315,6 +316,10 @@ function PerfilPage() {
 
   const handleSaveAddress = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!/[0-9]/.test(newAddress.numero) || !newAddress.referencia.trim()) {
+      toast.error("Informe o número da residência e um ponto de referência.");
+      return;
+    }
     try {
       if (editingAddressId) {
         const { error } = await supabase
@@ -324,7 +329,8 @@ function PerfilPage() {
             cidade: newAddress.cidade,
             bairro: newAddress.bairro,
             rua: newAddress.rua,
-            numero: newAddress.numero,
+            numero: newAddress.numero.trim(),
+            referencia: newAddress.referencia.trim(),
             complemento: newAddress.complemento,
             cep: newAddress.cep,
           })
@@ -339,7 +345,8 @@ function PerfilPage() {
           cidade: newAddress.cidade,
           bairro: newAddress.bairro,
           rua: newAddress.rua,
-          numero: newAddress.numero,
+          numero: newAddress.numero.trim(),
+          referencia: newAddress.referencia.trim(),
           complemento: newAddress.complemento,
           cep: newAddress.cep,
           is_default: addresses.length === 0,
@@ -357,6 +364,7 @@ function PerfilPage() {
         bairro: "",
         rua: "",
         numero: "",
+        referencia: "",
         complemento: "",
         cep: "",
       });
@@ -372,7 +380,8 @@ function PerfilPage() {
       cidade: addr.cidade,
       bairro: addr.bairro,
       rua: addr.rua,
-      numero: addr.numero,
+      numero: addr.numero ?? "",
+      referencia: addr.referencia ?? "",
       complemento: addr.complemento || "",
       cep: addr.cep || "",
     });
@@ -1131,6 +1140,11 @@ function PerfilPage() {
                           }
                         />
                       </div>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="referencia">Ponto de referência *</Label>
+                      <Input id="referencia" value={newAddress.referencia} maxLength={160} required
+                        onChange={(e) => setNewAddress({ ...newAddress, referencia: e.target.value })} />
                     </div>
                     <Button type="submit" className="w-full">
                       {editingAddressId ? "Atualizar Endereço" : "Salvar Endereço"}

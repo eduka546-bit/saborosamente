@@ -568,6 +568,7 @@ function Checkout() {
       CHECKOUT_DRAFT_KEY,
       JSON.stringify({
         form: data,
+        selectedAddressId,
         selectedCity,
         selectedBairro,
         metodoEntrega,
@@ -596,6 +597,7 @@ function Checkout() {
       restoringCheckoutDraft.current = true;
       checkoutDraftRestored.current = true;
       reset({ pagamento: "pix", ...(draft.form || {}) });
+      if (typeof draft.selectedAddressId === "string") setSelectedAddressId(draft.selectedAddressId);
       if (draft.selectedCity != null) setSelectedCity(draft.selectedCity);
       if (draft.selectedBairro != null) setSelectedBairro(draft.selectedBairro);
       if (draft.metodoEntrega === "entrega" || draft.metodoEntrega === "retirada") {
@@ -704,6 +706,9 @@ function Checkout() {
 
   function applyAddress(addr: any) {
     setMetodoEntrega("entrega");
+    if (!/[0-9]/.test(addr.numero ?? "") || !addr.referencia?.trim()) {
+      toast.info("Complete o número e o ponto de referência abaixo para atualizar o endereço salvo.");
+    }
     if (addr.cidade) {
       setValue("cidade", addr.cidade, { shouldValidate: false });
       setSelectedCity(addr.cidade);
@@ -804,7 +809,7 @@ function Checkout() {
       }
     }
 
-    if (metodoEntrega === "entrega" && (!data.numero?.trim() || !data.referencia?.trim())) {
+    if (metodoEntrega === "entrega" && (!/[0-9]/.test(data.numero ?? "") || !data.referencia?.trim())) {
       toast.error("Informe o número e o ponto de referência da entrega.");
       return;
     }
@@ -891,7 +896,8 @@ function Checkout() {
           cidade: metodoEntrega === "entrega" ? data.cidade : undefined,
           bairro: metodoEntrega === "entrega" ? selectedBairro : undefined,
           endereco: metodoEntrega === "entrega" ? data.endereco : undefined,
-           numero: metodoEntrega === "entrega" ? data.numero : undefined,
+          savedAddressId: metodoEntrega === "entrega" && selectedAddressId ? selectedAddressId : undefined,
+          numero: metodoEntrega === "entrega" ? data.numero : undefined,
            referencia: metodoEntrega === "entrega" ? data.referencia : undefined,
           complemento: metodoEntrega === "entrega" ? data.complemento : undefined,
           cep: metodoEntrega === "entrega" ? data.cep : undefined,
@@ -1530,7 +1536,7 @@ function Checkout() {
             </div>
             <div>
               <label htmlFor="numero" className="text-base font-medium">Número *</label>
-              <input id="numero" className={fieldClass} placeholder="Ex.: 123 ou S/N" required {...register("numero")} />
+              <input id="numero" className={fieldClass} placeholder="Ex.: 123 ou 123A" required {...register("numero")} />
               {errors.numero && <p className="mt-1 text-base text-destructive">{errors.numero.message}</p>}
             </div>
             <div>
