@@ -98,6 +98,7 @@ const createOrderSchema = z.object({
   faixaHorario: z.string().trim().min(3).max(80),
   cidade: z.string().trim().max(80).optional(),
   bairro: z.string().trim().max(120).optional(),
+  savedAddressId: z.string().uuid().optional(),
   endereco: z.string().trim().max(160).optional(),
   numero: z.string().trim().max(20).optional(),
   referencia: z.string().trim().max(160).optional(),
@@ -519,7 +520,7 @@ export const createOrder = createServerFn({ method: "POST" })
 
     let taxaEntrega = 0;
     if (data.metodoEntrega === "entrega") {
-      if (!data.cidade?.trim() || !data.bairro?.trim() || !data.endereco?.trim() || !data.numero?.trim() || !data.referencia?.trim()) {
+      if (!data.cidade?.trim() || !data.bairro?.trim() || !data.endereco?.trim() || !/[0-9]/.test(data.numero ?? "") || !data.referencia?.trim()) {
         throw new Error("Informe cidade, bairro, rua, número e ponto de referência para entrega.");
       }
 
@@ -796,6 +797,7 @@ export const createOrder = createServerFn({ method: "POST" })
     const { data: order, error: orderError } = await supabase.rpc("criar_pedido_atomico", {
       p_order: {
         ...insertData,
+        saved_address_id: data.savedAddressId,
         origem: "site",
       },
       p_items: itemsToInsert,
