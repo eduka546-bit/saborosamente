@@ -11,6 +11,8 @@ export type ItemDetalhado = ItemInterpretado & {
   peso: PesoPedido;
   precoUnitario: number | null;
   pesoExibicao: string;
+  /** Nome informado para produto vegano fora do catálogo; uso manual explícito. */
+  nomeItemManual?: string;
 };
 export type BlocoPedido = {
   descricao: string;
@@ -196,6 +198,26 @@ export function interpretarResumoWhatsapp(
   if (blocoAtual) blocos.push(interpretarBloco(blocoAtual));
 
   const secoesPorPeso = !blocos.length && !temRecibo ? lerCodigosPorGramatura(linhas) : null;
+  // Linhas com código, descrição e tamanho explícito, inclusive VG.
+  // Só adota este formato quando todos os códigos do resumo estão em linhas
+  // completas: não ignora silenciosamente itens de uma lista mista.
+  const linhasDetalhadas = !blocos.length && !temRecibo && !secoesPorPeso
+    ? linhas.map(l => l.match(/^(\d+)\s*x\s*([A-Z]{2})\s*(\d{1,2})\s*[-–]\s*(.+?)\s*\((200|300|400)\s*g\)\s*$/i))
+        .filter((m): m is RegExpMatchArray => m !== null)
+    : [];
+  const codigosLivres = lerCodigos(texto);
+  const formatoDetalhado = linhasDetalhadas.length > 0 &&
+    linhasDetalhadas.length === codigosLivres.length &&
+    linhasDetalhadas.every((m, i) => codigo(m[2],m[3]) === codigosLivres[i].codigo && Number(m[1]) === codigosLivres[i].quantidade);
+  const valorLinha = linha(/^Valor\s*:/i);
+  const valorInformado = valor(valorLinha.match(/^Valor\s*:\s*(?:R\$\s*)?([\d.,]+)(?=\s|$)/i)?.[1]);
+  // Só calcula valor unitário de uma linha completa e inequívoca. Não
+  // distribui arbitrariamente um total entre sabores ou tamanhos distintos.
+  const valorDetalhado = formatoDetalhado && linhasDetalhadas.length === 1 &&
+    valorInformado !== null && valorInformado > 0 &&
+    !linha(/^(?:Taxa de )?Entrega\s*:/i) && !linha(/^Total\s*:/i)
+    ? valorInformado : null;
+  const qtdDetalhada = valorDetalhado !== null ? Number(linhasDetalhadas[0][1]) : 0;
 
   // Pedido curto da equipe: "20x14,00" seguido de "12xTD(8) + 8xTD(23)".
   // Exige linha isolada de quantidade x preço; nunca confunde "12xTD08" com preço.
@@ -216,8 +238,10 @@ export function interpretarResumoWhatsapp(
     : undefined;
   const blocoPrincipal = blocos.find((b) => b.tipo !== "complemento") ?? blocos[0];
   const peso = blocoPrincipal?.peso ?? secoesPorPeso?.itens[0]?.peso ??
+    (formatoDetalhado ? (linhasDetalhadas[0][5] + "g") as PesoPedido : undefined) ??
     (pesoDeclarado ? (pesoDeclarado + "g") as PesoPedido : undefined) ?? precoBlack ?? "300g";
-  const precoUnitario = blocoPrincipal?.itens[0]?.precoUnitario ?? precoCompacto ??
+  const precoUnitario = blocoPrincipal?.itens[0]?.precoUnitario ??
+    (qtdDetalhada > 0 && valorDetalhado !== null ? centavos(valorDetalhado / qtdDetalhada) : null) ?? precoCompacto ??
     valor(texto.replace(/[_*]/g, "").match(/\b\d+\s*x\s*(?:R\$\s*)?([\d.,]+)\s*(?:\/\s*)?un(?:idades?)?\b/i)?.[1]);
   const itensDetalhados: ItemDetalhado[] = blocos.length
     ? blocos.flatMap((b) => b.itens)
@@ -225,9 +249,21 @@ export function interpretarResumoWhatsapp(
       ? ratearItensRecibo(lerCodigos(texto), subtotalRecibo ?? 0)
       : secoesPorPeso
         ? secoesPorPeso.itens.map(item => ({ ...item, precoUnitario }))
-        : lerCodigos(texto).map((item) => ({
-            ...item, peso, pesoExibicao: peso, precoUnitario,
-          }));
+        : formatoDetalhado
+          ? linhasDetalhadas.map(m => {
+              const cod = codigo(m[2],m[3]);
+              const pesoItem = (m[5] + "g") as PesoPedido;
+              return {
+                codigo: cod, quantidade: Number(m[1]), peso: pesoItem, pesoExibicao: pesoItem, precoUnitario,
+                // Apenas VG com descrição completa e preço explícito pode
+                // virar registro manual se o catálogo não contiver o código.
+                ...(cod.startsWith("VG") && valorDetalhado !== null && precoUnitario !== null
+                  ? { nomeItemManual: cod + " - " + m[4].trim() } : {}),
+              };
+            })
+          : codigosLivres.map((item) => ({
+              ...item, peso, pesoExibicao: peso, precoUnitario,
+            }));
 
   const itens = itensDetalhados.map(({ codigo, quantidade }) => ({ codigo, quantidade }));
   const refeicoes = blocos.find((b) => b.tipo === "refeicoes");
@@ -288,7 +324,9 @@ export function interpretarResumoWhatsapp(
   const horario = horarioTexto && horarioTexto !== "?" ? horarioTexto : null;
   const pagamentoTexto = linha(/^Forma\s+de\s+Pagamento\s*:/i)
     .replace(/^Forma\s+de\s+Pagamento\s*:\s*/i, "").trim().toLowerCase();
-  const pagamento = !pagamentoTexto || pagamentoTexto === "?" ? null :
+  const pagoDeclarado = /\bpagamento\s+(?:efetuado|realizado|confirmado)\b/i.test(valorLinha) ||
+    linhas.some(l => /^pagamento\s+(?:efetuado|realizado|confirmado)\s*[.!]?$/i.test(l));
+  const pagamento = pagoDeclarado ? "online_pago" : !pagamentoTexto || pagamentoTexto === "?" ? null :
     pagamentoTexto.includes("pix") || pagamentoTexto.includes("transferência") ? "pix" :
     pagamentoTexto.includes("alimenta") || pagamentoTexto.includes("refei") ? "alimentacao" :
     pagamentoTexto.includes("mercado") ? "mercadopago" :
@@ -310,13 +348,17 @@ export function interpretarResumoWhatsapp(
     ? (totalAPagar ?? centavos(totalRecibo! - cashbackRecibo))
     : saldoAnterior !== null
       ? (igualdades[0] ?? null)
-      : (igualdades.at(-1) ?? valor(totalLinha.match(/^Total\s*:\s*(?:R\$\s*)?([\d.,]+)/i)?.[1]));
+      : (igualdades.at(-1) ?? valor(totalLinha.match(/^Total\s*:\s*(?:R\$\s*)?([\d.,]+)/i)?.[1]) ?? valorDetalhado);
   const bruto = centavos(itensDetalhados.reduce(
     (s, item) => s + item.quantidade * (item.precoUnitario ?? 0), 0,
   ) + (metodoEntrega === "retirada" ? 0 : taxaEntrega ?? 0));
   const descontoValor = descontoPercentual !== null
     ? centavos(bruto * descontoPercentual / 100) : (descontoFixo ?? 0);
   const avisos = [...blocos.flatMap((b) => b.avisos), ...(secoesPorPeso?.avisos ?? [])];
+  if (valorDetalhado !== null && Math.abs(centavos(qtdDetalhada * (precoUnitario ?? 0)) - valorDetalhado) > 0.009)
+    avisos.push("O preço unitário arredondado não fecha o valor informado. Confira antes de salvar.");
+  if (formatoDetalhado && valorInformado !== null && valorDetalhado === null)
+    avisos.push("Valor informado sem preço individual inequívoco: confira os itens e a entrega antes de salvar.");
   if (faixaCompacta) {
     const unidadesCodificadas = itens.reduce((sum, item) => sum + item.quantidade, 0);
     if (qtdCompacta !== unidadesCodificadas)
