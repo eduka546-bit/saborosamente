@@ -13,6 +13,15 @@ describe("pedido por código com descrição e gramatura", () => {
     expect(p.telefone).toBeNull();
     expect(p.metodoEntrega).toBeNull();
   });
+  it("interpreta encomenda vegana com retirada, telefone e sem pagamento informado", () => {
+    const p = interpretarResumoWhatsapp(["Pedido Cliente Exemplo", "Telefone: (47) 9999-0000", "Retirada na Loja", "", "Vegana:", item, "", "Valor: R$ 66,00"].join("\n"));
+    expect(p.nome).toBe("Cliente Exemplo");
+    expect(p.telefone).toBe("(47) 9999-0000");
+    expect(p.metodoEntrega).toBe("retirada");
+    expect(p.itensDetalhados).toEqual([{codigo:"VG04", quantidade:3, peso:"300g", pesoExibicao:"300g", precoUnitario:22, nomeItemManual:"VG04 - Estrogonofe de Palmito com Arroz e Batata Rústica"}]);
+    expect(p.totalPedido).toBe(66);
+    expect(p.pagamento).toBeNull();
+  });
   it("não inventa valor pago ou forma de pagamento", () => {
     const p = interpretarResumoWhatsapp(item+"\nValor: R$ 66,00 - Pagamento Pendente");
     expect(p.pagamento).toBeNull();
