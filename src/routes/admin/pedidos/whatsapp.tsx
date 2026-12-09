@@ -792,8 +792,8 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
         return [...porId.values()];
       });
     }
-    const faltantes = itensPorNome ? [] : [...new Set(interpretado.itens
-      .filter(item => !mapaProdutos.has(item.codigo) && !itemManualPorCodigo(item.codigo))
+    const faltantes = itensPorNome ? [] : [...new Set(interpretado.itensDetalhados
+      .filter(item => !mapaProdutos.has(item.codigo) && !itemManualPorCodigo(item.codigo) && !item.nomeItemManual)
       .map(item => item.codigo))];
     if (faltantes.length > 0) {
       setItems([]);
@@ -827,7 +827,7 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
         }))
       : interpretado.itensDetalhados.map((item) => {
           const product = mapaProdutos.get(item.codigo);
-          const nomeItem = itemManualPorCodigo(item.codigo);
+          const nomeItem = itemManualPorCodigo(item.codigo) ?? (!product ? item.nomeItemManual : undefined);
           return {
             key: newKey(),
             productId: product?.id ?? "",
@@ -870,7 +870,9 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
     setDescontoAplicado(interpretado.descontoValor);
     setCashbackUsado(interpretado.cashbackUsado);
     setPercentualDesconto(interpretado.descontoPercentual);
-    const avisos = itensPorNome ? nomes?.avisos ?? [] : interpretado.avisos;
+    const avisos = [...(itensPorNome ? nomes?.avisos ?? [] : interpretado.avisos)];
+    if (interpretado.itensDetalhados.some(item => item.nomeItemManual && !mapaProdutos.has(item.codigo)))
+      avisos.push("Produto vegano fora do catálogo: registrado pelo nome informado, sem baixa de estoque. Confira antes de salvar.");
     setAvisosInterpretacao(avisos);
     if (avisos.length) {
       toast.info("Confira os avisos e os valores do comprovante antes de salvar.");
@@ -1272,7 +1274,7 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
                 onChange={(e) => setPagamento(e.target.value)}
               >
                 <option value="nao_informado">Não informado / A combinar</option>
-                <option value="online_pago">Pagamento realizado (comprovante P10)</option>
+                <option value="online_pago">Pagamento realizado / já pago</option>
                 <option value="pagamento_parcial">Pagamento parcial (conferir saldo)</option>
                 <option value="cartao">Cartão</option>
                 <option value="pix">PIX</option>
