@@ -49,6 +49,7 @@ import { juntarHistoricoWhatsApp, type InteracaoWhatsApp } from "@/lib/whatsapp-
 import { WhatsAppComposer } from "@/components/admin/WhatsAppComposer";
 import { WhatsAppVoiceRecorder, AUDIO_TIPOS_META } from "@/components/admin/WhatsAppVoiceRecorder";
 import { WhatsAppReports } from "@/components/admin/WhatsAppReports";
+import { respostaAutomaticaExterna } from "@/lib/whatsapp-resposta-automatica";
 import { WhatsAppOrderDialog } from "@/components/admin/WhatsAppOrderDialog";
 import { WhatsAppHistoricoImport } from "@/components/admin/WhatsAppHistoricoImport";
 import { WhatsAppIAAssistant } from "@/components/admin/WhatsAppIAAssistant";
@@ -1548,7 +1549,7 @@ function ChatView({ conversa, dark, onBack, onToggleModo, iaAtiva, business }: a
       const telefones = [...new Set([String(conversa.telefone ?? ""), telefoneNormalizado])].filter(Boolean);
       const { data, error } = await supabase
         .from("campanhas_whatsapp_envios")
-        .select("campanha_id, status, enviado_em, created_at, mensagem_personalizada, meta_message_id")
+        .select("campanha_id, status, enviado_em, created_at, mensagem_personalizada, meta_message_id, botoes_personalizados")
         .in("telefone", [...new Set(telefones.flatMap(t=>{const d=t.replace(/\D/g,"");const local=d.startsWith("55")&&[12,13].includes(d.length)?d.slice(2):d;return [t,d,local,"55"+local].filter(Boolean)}))])
         .order("enviado_em", { ascending: true });
       if (error) throw error;
@@ -1585,9 +1586,12 @@ function ChatView({ conversa, dark, onBack, onToggleModo, iaAtiva, business }: a
   const historicoNormalizado = mensagensCompletas.map((msg: any) => {
     if (!msg?.campaign_id) return msg;
     const campanha = campanhasPorId.get(msg.campaign_id);
+    const envio = enviosValidos.find(e=>e.meta_message_id && e.meta_message_id===msg.whatsapp_message_id) ?? enviosValidos.find(e=>e.campanha_id===msg.campaign_id);
     return {
       ...msg,
-      content: enviosValidos.find(e=>e.campanha_id===msg.campaign_id)?.mensagem_personalizada || msg.content,
+      content: envio?.mensagem_personalizada || (String(msg.content||"").startsWith("Aviso de entrega solicitado pelo cliente —")?"Aviso de entrega — consultando conteúdo individual…":msg.content),
+      botoes_personalizados: envio?.botoes_personalizados ?? msg.botoes_personalizados,
+      whatsapp_message_id: envio?.meta_message_id || msg.whatsapp_message_id,
       campaignName: campanha?.nome ?? msg.campaign_name ?? "Campanha",
       deliveryStatus: statusPorCampanha.get(msg.campaign_id) ?? msg.deliveryStatus ?? "enviado",
     };
@@ -1602,6 +1606,7 @@ function ChatView({ conversa, dark, onBack, onToggleModo, iaAtiva, business }: a
         content: envio.mensagem_personalizada || (campanha.template_config?.aviso_entrega ? "Aviso de entrega — texto individual não registrado nesta tentativa antiga." : campanha.mensagem),
         whatsapp_message_id: envio.meta_message_id || undefined,
         campaign_id: envio.campanha_id,
+        botoes_personalizados: envio.botoes_personalizados,
         timestamp: envio.enviado_em ?? envio.created_at,
         campaignName: campanha.nome || "Campanha",
         deliveryStatus: envio.status,
@@ -2119,6 +2124,7 @@ function ChatView({ conversa, dark, onBack, onToggleModo, iaAtiva, business }: a
                       : "SaborosaMente"
                     : conversa.nome || "Cliente"}
                 </p>
+                {respostaAutomaticaExterna(msg) && <div className="mb-1 text-[10px] font-semibold opacity-70">Resposta automática externa · não contabilizada</div>}
                 {msg.tipo_interacao && (
                   <div className="mb-1 rounded-md border-l-[3px] border-[#00a884] bg-black/10 px-2 py-1">
                     <span className="text-[11px] font-bold">Opção escolhida: {msg.tipo_interacao === "lista" ? "lista" : "botão"}</span>
@@ -2156,6 +2162,7 @@ function ChatView({ conversa, dark, onBack, onToggleModo, iaAtiva, business }: a
                   </div>
                 )}
                 {msg.media_url && <MidiaEnviada msg={msg} />}
+                {isOut && Array.isArray(msg.botoes_personalizados) && msg.botoes_personalizados.map((b:any,k:number)=><div key={k} className="mt-1 rounded-md border border-current/15 px-2 py-1.5 text-center text-xs font-semibold opacity-90">{b.text}</div>)}
                 {isHumano && !janela24hEncerrada && !somenteCampanha && String(msg.whatsapp_message_id || "").startsWith("wamid.") && (
                   <div className="flex flex-wrap items-center justify-end gap-2 mt-1">
                     <button type="button" title="Responder mensagem específica"
@@ -2564,12 +2571,12 @@ function AdminAgentePage() {
 
   const precisaResponder = (conversa: any) => {
     const msgs = Array.isArray(conversa?.mensagens) ? conversa.mensagens : [];
-    const ultima = [...msgs].reverse().find((m: any) => (m?.role==="user"||m?.role==="assistant")&&!m?.campaign_id);
+    const ultima = [...msgs].reverse().find((m: any) => (m?.role==="user"||m?.role==="assistant")&&!m?.campaign_id&&!respostaAutomaticaExterna(m));
     return ultima?.role === "user";
   };
   const foiRespondida = (conversa: any) => {
     const msgs = Array.isArray(conversa?.mensagens) ? conversa.mensagens : [];
-    const uteis = msgs.filter((m: any) => (m?.role==="user"||m?.role==="assistant")&&!m?.campaign_id);
+    const uteis = msgs.filter((m: any) => (m?.role==="user"||m?.role==="assistant")&&!m?.campaign_id&&!respostaAutomaticaExterna(m));
     const ultimoCliente = uteis.map((m: any) => m?.role).lastIndexOf("user");
     if (ultimoCliente < 0) return false;
     const ultima = uteis.at(-1);
@@ -2581,10 +2588,10 @@ function AdminAgentePage() {
   // Conversas criadas somente por disparo de marketing não representam
   // solicitações de atendimento. Elas ficam na aba Campanhas até o cliente responder.
   const temMensagemDoCliente = (conversa: any) =>
-    Array.isArray(conversa?.mensagens) && conversa.mensagens.some((m: any) => m?.role === "user");
+    Array.isArray(conversa?.mensagens) && conversa.mensagens.some((m: any) => m?.role === "user" && !respostaAutomaticaExterna(m));
   const conversaSomenteMarketing = (conversa: any) => {
     const msgs = Array.isArray(conversa?.mensagens) ? conversa.mensagens : [];
-    return msgs.length > 0 && msgs.every((m: any) => Boolean(m?.campaign_id) || m?.role === "system");
+    return msgs.length > 0 && msgs.every((m: any) => Boolean(m?.campaign_id) || m?.role === "system" || respostaAutomaticaExterna(m));
   };
   const conversasAtendimento = (conversas as any[]).filter((c) => !conversaSomenteMarketing(c));
   const finalizada = (c: any) => { const fim = Date.parse(business.mapa.get(c.id)?.resolvida_em || ""); const ultima = Date.parse(c.ultima_msg || ""); return Number.isFinite(fim) && (!Number.isFinite(ultima) || ultima <= fim); };
@@ -2594,7 +2601,7 @@ function AdminAgentePage() {
   // Fila interna: não cria nem envia mensagens automaticamente.
   const acompanhamento = (c:any) => {
     if (c.somenteCampanha || business.mapa.get(c.id)?.arquivada || finalizada(c)) return null;
-    const msgs=(Array.isArray(c.mensagens)?c.mensagens:[]).filter((m:any)=>(m?.role==="user"||m?.role==="assistant")&&!m?.campaign_id);
+    const msgs=(Array.isArray(c.mensagens)?c.mensagens:[]).filter((m:any)=>(m?.role==="user"||m?.role==="assistant")&&!m?.campaign_id&&!respostaAutomaticaExterna(m));
     if(!msgs.some((m:any)=>m.role==="user")) return null;
     const ultimo=msgs.at(-1);
     const esperaEquipe=ultimo?.role==="user";
@@ -2615,7 +2622,7 @@ function AdminAgentePage() {
     const estado = business.mapa.get(c.id);
     if (estado?.marcada_nao_lida) return true;
     const msgs = Array.isArray(c.mensagens) ? c.mensagens : [];
-    const ultima = [...msgs].reverse().find((m: any) => m?.role !== "system");
+    const ultima = [...msgs].reverse().find((m: any) => m?.role !== "system" && !m?.campaign_id && !respostaAutomaticaExterna(m));
     if (ultima?.role !== "user") return false;
     if (!estado?.ultima_leitura) return true;
     return new Date(c.ultima_msg || 0).getTime() > new Date(estado.ultima_leitura).getTime();
@@ -2926,7 +2933,7 @@ function AdminAgentePage() {
               const lastMsg = c.mensagens?.at(-1);
               const pendente = !isCampanha && !finalizada(c) && precisaResponder(c);
               const prioridadeFila=acompanhamento(c);
-              const uteisFila = (Array.isArray(c.mensagens) ? c.mensagens : []).filter((m: any) => (m?.role === "user" || m?.role === "assistant")&&!m?.campaign_id);
+              const uteisFila = (Array.isArray(c.mensagens) ? c.mensagens : []).filter((m: any) => (m?.role === "user" || m?.role === "assistant")&&!m?.campaign_id&&!respostaAutomaticaExterna(m));
               const ultimoClienteFila = [...uteisFila].reverse().find((m: any) => m.role === "user");
               const timestampFila = Date.parse(String(ultimoClienteFila?.timestamp ?? ""));
               const janelaFila = Number.isFinite(timestampFila) ? timestampFila + 86400000 - relogioFila : null;
