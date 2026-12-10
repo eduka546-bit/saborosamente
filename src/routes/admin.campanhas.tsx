@@ -1453,9 +1453,20 @@ function AdminCampaignPage() {
                       </button>
                     ))}
                   </div>
-                  {categoriaCampanha === "UTILITY" && <p className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">Avisos de entrega usam os dois modelos automaticamente. Selecione contatos e cidades e valide as solicitações antes de enviar. Aprovação do modelo não substitui a autorização específica.</p>}
+                  {categoriaCampanha === "UTILITY" && <div className="rounded-xl border border-green-200 bg-green-50/50 p-3 space-y-2">
+                    <p className="text-sm font-semibold text-green-900">Seleção automática de modelos</p>
+                    <p className="text-xs text-gray-600">O sistema escolhe o modelo e preenche nome e cidade para cada destinatário. Não é necessário selecionar um template.</p>
+                    {([{name:"utilidade_entrega",label:"Com nome"},{name:"utilidade_sem_nome_entrega",label:"Sem nome"}]).map(item => {
+                      const modelo = templates.find((t:any)=>t.name===item.name && t.language==="pt_BR");
+                      const aprovado = modelo?.status==="APPROVED" && modelo?.category==="UTILITY";
+                      return <div key={item.name} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-white px-3 py-2 text-xs">
+                        <span><strong>{item.label}</strong><span className="block text-gray-500">{item.name}</span></span>
+                        <span className={aprovado?"text-green-700 font-medium":"text-amber-700"}>{aprovado?"✓ Aprovado":carregandoTemplates?"Consultando...":modelo?"Verificar aprovação":"Busque os templates"}</span>
+                      </div>;
+                    })}
+                  </div>}
                   {/* Dropdown de templates */}
-                  {templates.length > 0 && (
+                  {categoriaCampanha === "MARKETING" && templates.length > 0 && (
                     <select
                       value={templateSelecionado?.name || ""}
                       onChange={(e) => {
@@ -1478,7 +1489,7 @@ function AdminCampaignPage() {
                   )}
 
                   {/* Preview e variáveis do template */}
-                  {templateSelecionado && (
+                  {categoriaCampanha === "MARKETING" && templateSelecionado && (
                     <div className="bg-gray-50 rounded-lg p-4 space-y-3">
                       {templateSelecionado.header && (
                         <p className="text-xs font-bold text-gray-500 uppercase">
@@ -1520,7 +1531,7 @@ function AdminCampaignPage() {
                     </div>
                   )}
 
-                  {!templateSelecionado && templates.length > 0 && (
+                  {categoriaCampanha === "MARKETING" && !templateSelecionado && templates.length > 0 && (
                     <p className="text-xs text-amber-600 bg-amber-50 rounded p-2">
                       ⚠️ Selecione um template para enviar para clientes sem histórico de conversa
                     </p>
