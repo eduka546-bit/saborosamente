@@ -31,6 +31,24 @@ function InteligenciaPage() {
       return data ?? [];
     },
   });
+  const [coverage, setCoverage] = useState(10);
+  const salesSizesQuery = useQuery({
+    queryKey: ["intel-vendas-diretas-30d"],
+    queryFn: async () => {
+      const since = new Date(Date.now() - 30 * 86400000).toISOString();
+      const rows = [];
+      for (let offset = 0; ; offset += 500) {
+        const { data, error } = await supabase.from("pedido_itens")
+          .select("id,produto_id,quantidade,observacao,pedidos!inner(created_at,status)")
+          .gte("pedidos.created_at", since).neq("pedidos.status", "cancelado")
+          .order("id").range(offset, offset + 499);
+        if (error) throw error;
+        rows.push(...(data ?? []));
+        if (!data || data.length < 500) break;
+      }
+      return rows;
+    },
+  });
   const stockSizes = (stockSizesQuery.data ?? []).flatMap((p) => {
     const tipo = p.tipo_produto ?? "marmita";
     const sizes = tipo === "marmita"
@@ -39,6 +57,20 @@ function InteligenciaPage() {
       : tipo === "complemento" || tipo === "bebida" ? [{ size: tipo === "complemento" ? "150g" : "UN", stock: p.estoque_200g, low: 7, urgent: 5 }] : [];
     return sizes.map(s => ({ ...s, id: p.id + ":" + s.size, name: p.nome, status: s.stock == null || s.stock < 0 ? "Conferir" : s.stock === 0 ? "Zerado" : s.stock <= s.urgent ? "Urgente" : s.stock <= s.low ? "Baixo" : "Normal" }));
   });
+  const knownSizes = new Set(stockSizes.map(s => s.id));
+  const salesBySize = new Map<string, number>();
+  let unidentifiedRows = 0;
+  for (const item of salesSizesQuery.data ?? []) {
+    const size = item.observacao?.match(/Peso:\s*(150|200|300|400)\s*g\b/i)?.[1];
+    const key = item.produto_id + ":" + size + "g";
+    if (!size || !knownSizes.has(key) || !Number.isInteger(item.quantidade) || Number(item.quantidade) <= 0) { unidentifiedRows++; continue; }
+    salesBySize.set(key, (salesBySize.get(key) ?? 0) + Number(item.quantidade));
+  }
+  const production = stockSizes.filter(s => s.stock != null && s.stock >= 0 && (salesBySize.get(s.id) ?? 0) > 0).map(s => {
+    const sold = salesBySize.get(s.id) ?? 0;
+    const daily = sold / 30;
+    return { ...s, sold, days: Number(s.stock) / daily, suggested: Math.max(0, Math.ceil(daily * coverage - Number(s.stock))) };
+  }).sort((a,b) => a.days - b.days);
   const visibleStock = stockSizes.filter(s => stockFilter === "todos" || (stockFilter === "alertas" ? s.status !== "Normal" : s.status === stockFilter));
 
   const funilQuery = useQuery({
@@ -98,6 +130,7 @@ function InteligenciaPage() {
     { label: "Funil", query: funilQuery },
     { label: "Estoque", query: estoqueQuery },
     { label: "Estoque por tamanho", query: stockSizesQuery },
+    { label: "Vendas identificadas", query: salesSizesQuery },
     { label: "Clientes", query: segmentosQuery },
     { label: "Reposição", query: reposicaoQuery },
     { label: "Teste A/B", query: abQuery },
@@ -200,6 +233,23 @@ function InteligenciaPage() {
             {!visibleStock.length && <p className="p-3 text-sm">Nenhum item neste filtro.</p>}
           </div>
         </>}
+      </section>
+
+      <section className="rounded-2xl border bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h2 className="text-lg font-black">Simulação de produção por tamanho</h2>
+          <p className="text-sm text-[#62766b]">Estimativa parcial baseada em vendas identificadas nos últimos 30 dias. Não gera produção nem movimenta estoque.</p></div>
+          <select aria-label="Dias de cobertura" value={coverage} onChange={e => setCoverage(Number(e.target.value))} className="rounded-lg border p-2 text-sm">
+            {[3,7,10,14].map(days => <option key={days} value={days}>{days} dias de cobertura</option>)}
+          </select>
+        </div>
+        {salesSizesQuery.isSuccess && !salesSizesQuery.isError && stockSizesQuery.isSuccess && !stockSizesQuery.isError ? <>
+          <p className="my-3 text-sm text-amber-800">{unidentifiedRows} linhas não atribuídas a tamanhos monitorados. Combos não desmembrados, bebidas sem gramatura e itens sem vínculo podem estar excluídos. A demanda real pode ser maior. Não usar como ordem de produção.</p>
+          <div className="max-h-96 overflow-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b">
+            {["Produto","Tamanho","Saldo","Vendas 30d","Dias estimados","Sugestão (un.)"].map(h => <th key={h} className="p-2">{h}</th>)}
+          </tr></thead><tbody>{production.map(s => <tr key={s.id} className="border-b"><td className="p-2">{s.name}</td><td className="p-2">{s.size}</td><td className="p-2">{s.stock}</td><td className="p-2">{s.sold}</td><td className="p-2">{s.days.toFixed(1)}</td><td className="p-2 font-bold">{s.suggested}</td></tr>)}</tbody></table>
+          {!production.length && <p className="p-3 text-sm">Histórico identificado insuficiente.</p>}</div>
+        </> : <p role="status" className="mt-3 text-sm">Aguardando consultas válidas de vendas e estoque.</p>}
       </section>
 
       <section className="grid gap-6 xl:grid-cols-2">
