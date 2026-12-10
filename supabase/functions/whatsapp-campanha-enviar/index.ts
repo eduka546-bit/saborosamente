@@ -17,7 +17,7 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-type Template = { name: string; language: string; variaveis: string[]; headerFormat?: string | null };
+type Template = { name: string; language: string; variaveis: string[]; headerFormat?: string | null; category?: string; aviso_entrega?: boolean; data_entrega?: string };
 type Payload = {
   campanha_id: string;
   contatos: string[];
@@ -27,7 +27,10 @@ type Payload = {
   midia_tipo: string;
   template?: Template | null;
   media_id?: string | null;
-  action?: "validar_midia" | "cancelar" | "reincluir_falhas" | "excluir";
+  action?: "validar_midia" | "cancelar" | "reincluir_falhas" | "excluir" | "prever_avisos" | "enviar_avisos";
+  cidades?: string[];
+  nome_campanha?: string;
+  confirmar_rota?: boolean;
 };
 type Resultado = { sucesso: boolean; erro?: string; metaMessageId?: string };
 
@@ -230,15 +233,69 @@ async function gerenciarCampanha(id: string, acao: "cancelar" | "reincluir_falha
   return respostaJson({ success: true, status: "pausada", reincluidos: reabertas?.length || 0 });
 }
 
+const MODELO_NOME = "utilidade_entrega";
+const MODELO_NEUTRO = "utilidade_sem_nome_entrega";
+const ROTAS: Record<string,number[]> = {"São Bento do Sul":[1,2,3,4,5,6],"Corupá":[2],"Rio Negrinho":[5],"Campo Alegre":[5],"Piên":[5],"Mafra":[5],"Rio Negro":[5]};
+function amanhaLocal() {
+  const hoje = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+  const n=(tipo:string)=>Number(hoje.find(x=>x.type===tipo)?.value);
+  const d=new Date(Date.UTC(n("year"),n("month")-1,n("day")+1));
+  return {data:d.toISOString().slice(0,10),dia:d.getUTCDay()};
+}
+function primeiroNome(nome:unknown) {
+  const n=String(nome??"").trim().split(/\s+/)[0]||"";
+  return /^[\p{L}][\p{L}'’-]{1,39}$/u.test(n)&&!/^(cliente|contato|desconhecido|sem|whatsapp|null|undefined)$/i.test(n)?n:"";
+}
+async function modelosAvisosAprovados() {
+  const waba = Deno.env.get("WHATSAPP_BUSINESS_ACCOUNT_ID") || "1805105217027535";
+  const res = await fetch("https://graph.facebook.com/"+WHATSAPP_API_VERSION+"/"+waba+"/message_templates?limit=100&fields=name,status,language,category,components",{headers:{Authorization:"Bearer "+WHATSAPP_TOKEN}});
+  const json = await res.json();
+  if(!res.ok || !Array.isArray(json.data)) throw Error("Não foi possível consultar os modelos na Meta.");
+  const modelos = json.data.filter((x:any)=>x.language==="pt_BR"&&x.category==="UTILITY"&&x.status==="APPROVED"&&[MODELO_NOME,MODELO_NEUTRO].includes(x.name));
+  for(const nome of [MODELO_NOME,MODELO_NEUTRO]) {
+    const m=modelos.find((x:any)=>x.name===nome);
+    const texto=String(m?.components?.find((x:any)=>x.type==="BODY")?.text||"");
+    const vars=[...new Set(texto.match(/\{\{\d+\}\}/g)||[])];
+    if(!m || vars.length!==(nome===MODELO_NOME?2:1) || !/amanh[ãa]/i.test(texto) || m.components?.some((x:any)=>x.type==="HEADER"&&["IMAGE","VIDEO","DOCUMENT"].includes(x.format))) throw Error("Modelo de aviso não aprovado como Utilidade ou formato incompatível: "+nome);
+  }
+}
+async function prepararAvisos(contatos:string[],cidades:string[]) {
+  const amanha=amanhaLocal();
+  const selecionadas=[...new Set(cidades)].filter(c=>ROTAS[c]?.includes(amanha.dia));
+  const bases=[...new Set(contatos.map(normalizarTelefoneBrasileiro).filter((n):n is string=>!!n))];
+  const elegiveis:{telefone:string;nome:string;cidade:string;modelo:string}[]=[];
+  for(let i=0;i<bases.length;i+=100) {
+    const lote=bases.slice(i,i+100);
+    const [{data:inscritos,error:e1},{data:bloqueados,error:e2}]=await Promise.all([
+      supabase.from("whatsapp_avisos_entrega_numeros").select("numero_base,cidade,nome,ativo").in("numero_base",lote).eq("ativo",true),
+      supabase.from("whatsapp_marketing_optout").select("numero_base").in("numero_base",lote)
+    ]);
+    if(e1||e2) throw Error("Não foi possível validar as preferências dos destinatários.");
+    const bloqueio=new Set((bloqueados||[]).map(x=>x.numero_base));
+    for(const item of inscritos||[]) if(!bloqueio.has(item.numero_base)&&selecionadas.includes(item.cidade)){
+      const nome=primeiroNome(item.nome);
+      elegiveis.push({telefone:"55"+item.numero_base,nome,cidade:item.cidade,modelo:nome?MODELO_NOME:MODELO_NEUTRO});
+    }
+  }
+  return {data_entrega:amanha.data,cidades:selecionadas,total:bases.length,elegiveis,excluidos:bases.length-elegiveis.length};
+}
 async function processar(payload: Payload): Promise<void> {
   const { campanha_id, mensagem, imagem_url, video_url, template, media_id } = payload;
-  const { data: estado, error: estadoError } = await supabase.from("campanhas_whatsapp").select("status").eq("id", campanha_id).single();
+  const { data: estado, error: estadoError } = await supabase.from("campanhas_whatsapp").select("status,template_config").eq("id", campanha_id).single();
   if (estadoError) throw estadoError;
   if (estado?.status !== "enviando") return;
+  const config = estado.template_config as Template | null;
+  const aviso = config?.aviso_entrega === true;
+  if (aviso) {
+    if(config?.data_entrega !== amanhaLocal().data) throw Error("Data do aviso expirou. Crie uma nova campanha.");
+    await modelosAvisosAprovados();
+  } else if (template?.category === "UTILITY" || [MODELO_NOME,MODELO_NEUTRO].includes(template?.name||"")) {
+    throw Error("Avisos de entrega exigem o fluxo de validação específico.");
+  }
 
   const { data: envios, error: enviosError } = await supabase
     .from("campanhas_whatsapp_envios")
-    .select("id, telefone")
+    .select("id, telefone, cidade_utilidade, modelo_utilidade")
     .eq("campanha_id", campanha_id)
     .eq("status", "pendente")
     .order("created_at")
@@ -271,7 +328,19 @@ async function processar(payload: Payload): Promise<void> {
         continue;
       }
     }
-    const resultado = await enviar(String(envios[i].telefone), mensagem, imagem_url, video_url, template, media_id);
+    let modeloIndividual=template;
+    if(aviso) {
+      const {data:preferencia,error}=await supabase.from("whatsapp_avisos_entrega_numeros").select("nome,cidade,ativo").eq("numero_base",numeroBase||"").maybeSingle();
+      if(error) throw Error("Falha ao validar solicitação de aviso.");
+      if(!preferencia?.ativo || preferencia.cidade!==envios[i].cidade_utilidade || config?.data_entrega!==amanhaLocal().data || !ROTAS[preferencia.cidade]?.includes(amanhaLocal().dia)) {
+        await supabase.from("campanhas_whatsapp_envios").update({status:"bloqueado",erro_mensagem:"Aviso cancelado, cidade alterada ou data inválida."}).eq("id",envios[i].id);
+        continue;
+      }
+      const nome=primeiroNome(preferencia.nome);
+      modeloIndividual={name:nome?MODELO_NOME:MODELO_NEUTRO,language:"pt_BR",variaveis:nome?[nome,preferencia.cidade]:[preferencia.cidade]};
+      await supabase.from("campanhas_whatsapp_envios").update({modelo_utilidade:modeloIndividual.name}).eq("id",envios[i].id);
+    }
+    const resultado = await enviar(String(envios[i].telefone), mensagem, aviso?null:imagem_url, aviso?null:video_url, modeloIndividual, aviso?null:media_id);
     if (resultado.sucesso) {
       await supabase.from("campanhas_whatsapp_envios").update({
         status: "enviado",
@@ -351,9 +420,31 @@ Deno.serve(async (req: Request) => {
         return new Response(JSON.stringify({ error: e instanceof Error ? e.message : "Não foi possível validar a mídia." }), { status: 422, headers: { "Content-Type": "application/json", ...CORS_HEADERS } });
       }
     }
+    if (body.action === "prever_avisos" || body.action === "enviar_avisos") {
+      const contatosAviso=Array.isArray(body.contatos)?body.contatos:[];
+      const cidades=Array.isArray(body.cidades)?body.cidades:[];
+      if(contatosAviso.length>2000 || !cidades.length || cidades.some(c=>!ROTAS[c])) return respostaJson({error:"Selecione até 2.000 contatos e as cidades da rota."},400);
+      await modelosAvisosAprovados();
+      const previa=await prepararAvisos(contatosAviso,cidades);
+      if(body.action==="prever_avisos") return respostaJson({success:true,...previa});
+      if(body.confirmar_rota!==true || cidades.some(c=>!previa.cidades.includes(c))) return respostaJson({error:"Confirme a rota real de amanhã e selecione apenas cidades atendidas."},400);
+      if(!previa.elegiveis.length) return respostaJson({error:"Nenhum destinatário com solicitação de aviso válida para esta rota."},400);
+      const config:Template={category:"UTILITY",aviso_entrega:true,data_entrega:previa.data_entrega,name:MODELO_NOME,language:"pt_BR",variaveis:[]};
+      const mensagemAviso="Aviso de entrega solicitado pelo cliente — "+previa.data_entrega;
+      const {data:campanha,error:e}=await supabase.from("campanhas_whatsapp").insert({nome:String(body.nome_campanha||"Avisos de entrega").slice(0,180),mensagem:mensagemAviso,template_name:MODELO_NOME,template_config:config,status:"rascunho",midia_tipo:"nenhuma",contatos_total:previa.elegiveis.length,contatos_enviados:0,contatos_falhados:0}).select("id").single();
+      if(e||!campanha) throw Error("Não foi possível criar a campanha de avisos.");
+      campanha_id=campanha.id;
+      const {error:filaErro}=await supabase.from("campanhas_whatsapp_envios").insert(previa.elegiveis.map(c=>({campanha_id,telefone:c.telefone,status:"pendente",cidade_utilidade:c.cidade,modelo_utilidade:c.modelo})));
+      if(filaErro) throw filaErro;
+      const {error:estadoErro}=await supabase.from("campanhas_whatsapp").update({status:"enviando"}).eq("id",campanha_id).eq("status","rascunho");
+      if(estadoErro) throw estadoErro;
+      const payload:Payload={campanha_id,contatos:previa.elegiveis.map(c=>c.telefone),mensagem:mensagemAviso,imagem_url:null,video_url:null,midia_tipo:"nenhuma",template:config};
+      EdgeRuntime.waitUntil(processar(payload).catch(async()=>{await supabase.from("campanhas_whatsapp").update({status:"erro"}).eq("id",campanha_id).eq("status","enviando");}));
+      return respostaJson({success:true,campanha_id,total:previa.elegiveis.length,excluidos:previa.excluidos},202);
+    }
     const contatos = Array.isArray(body.contatos) ? [...new Set(body.contatos.map((tel) => String(tel).replace(/\D/g, "")))] : [];
 
-    if (!/^[0-9a-f-]{36}$/i.test(campanha_id) || !contatos.length || contatos.length > 500 || contatos.some((tel) => !/^\d{10,15}$/.test(tel)) || typeof body.mensagem !== "string" || !body.mensagem.trim() || body.mensagem.length > 4096) {
+    if (!/^[0-9a-f-]{36}$/i.test(campanha_id) || !contatos.length || contatos.length > 2000 || contatos.some((tel) => !/^\d{10,15}$/.test(tel)) || typeof body.mensagem !== "string" || !body.mensagem.trim() || body.mensagem.length > 4096) {
       return new Response(JSON.stringify({ error: "Missing required fields" }), { status: 400, headers: { "Content-Type": "application/json", ...CORS_HEADERS } });
     }
 
@@ -367,8 +458,10 @@ Deno.serve(async (req: Request) => {
         return new Response(JSON.stringify({ error: e instanceof Error ? e.message : "Não foi possível validar a mídia." }), { status: 422, headers: { "Content-Type": "application/json", ...CORS_HEADERS } });
       }
     }
-    const { data: campanha, error: campanhaError } = await supabase.from("campanhas_whatsapp").select("status").eq("id", campanha_id).single();
+    const { data: campanha, error: campanhaError } = await supabase.from("campanhas_whatsapp").select("status,template_config").eq("id", campanha_id).single();
     if (campanhaError) throw campanhaError;
+    if(campanha.template_config?.aviso_entrega===true && authorization.caller!=="service_role") return respostaJson({error:"Campanhas de avisos não podem ser retomadas manualmente. Gere nova prévia."},409);
+    if(campanha.template_config?.aviso_entrega!==true && (body.template?.category==="UTILITY" || [MODELO_NOME,MODELO_NEUTRO].includes(body.template?.name||""))) return respostaJson({error:"Use o fluxo específico de avisos de entrega."},400);
 
     if (campanha.status === "rascunho" || campanha.status === "pausada") {
       const { data: assumida, error } = await supabase.from("campanhas_whatsapp")
