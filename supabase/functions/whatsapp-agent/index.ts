@@ -2547,7 +2547,7 @@ Deno.serve(async (req: Request) => {
             numero_base:base,cidade: cancelarAvisos ? null : cidade,nome: cancelarAvisos ? null : String(nomeContato || "").slice(0,120),
             ativo:!cancelarAvisos,origem:cancelarAvisos ? "whatsapp_cancelamento" : "whatsapp_solicitacao",evidencia:String(msg.id),atualizado_em:new Date().toISOString()
           },{onConflict:"numero_base"});
-          resposta = erroPreferencia ? "Não consegui registrar sua preferência. Peça ajuda à nossa equipe." : cancelarAvisos ? "Seus avisos de entrega foram cancelados. As mensagens dos seus pedidos continuam disponíveis." : "Registramos sua solicitação de avisos de entrega em " + cidade + ". Você pode cancelar a qualquer momento escrevendo CANCELAR AVISOS. O serviço será utilizado quando disponível.";
+          resposta = erroPreferencia ? "Não consegui registrar sua preferência. Peça ajuda à nossa equipe." : cancelarAvisos ? "Seus avisos de entrega e mensagens promocionais foram cancelados. As mensagens dos seus pedidos e o atendimento continuam disponíveis." : "Registramos sua solicitação de avisos de entrega em " + cidade + ". Você pode cancelar a qualquer momento escrevendo CANCELAR AVISOS. O serviço será utilizado quando disponível.";
         }
         await sendWhatsAppMessage(telefone,resposta);
         await appendMensagem(conversaEntrada.id,historicoEntrada,{role:"assistant",content:resposta});
