@@ -259,6 +259,7 @@ async function modelosAvisosAprovados() {
     const vars=[...new Set(texto.match(/\{\{\d+\}\}/g)||[])];
     if(!m || vars.length!==(nome===MODELO_NOME?2:1) || !/amanh[ãa]/i.test(texto) || m.components?.some((x:any)=>x.type==="HEADER"&&["IMAGE","VIDEO","DOCUMENT"].includes(x.format))) throw Error("Modelo de aviso não aprovado como Utilidade ou formato incompatível: "+nome);
   }
+  return modelos;
 }
 async function prepararAvisos(contatos:string[],cidades:string[]) {
   const amanha=amanhaLocal();
@@ -288,9 +289,10 @@ async function processar(payload: Payload): Promise<void> {
   if (estado?.status !== "enviando") return;
   const config = estado.template_config as Template | null;
   const aviso = config?.aviso_entrega === true;
+  let modelosAviso:any[]=[];
   if (aviso) {
     if(config?.data_entrega !== amanhaLocal().data) throw Error("Data do aviso expirou. Crie uma nova campanha.");
-    await modelosAvisosAprovados();
+    modelosAviso=await modelosAvisosAprovados();
   } else if (template?.category === "UTILITY" || [MODELO_NOME,MODELO_NEUTRO].includes(template?.name||"")) {
     throw Error("Avisos de entrega exigem o fluxo de validação específico.");
   }
@@ -346,7 +348,12 @@ async function processar(payload: Payload): Promise<void> {
         await supabase.from("campanhas_whatsapp_envios").update({status:"bloqueado",erro_mensagem:"Já existe uma tentativa de aviso para esta data."}).eq("id",envios[i].id).eq("status","pendente");
         continue;
       }
-      await supabase.from("campanhas_whatsapp_envios").update({modelo_utilidade:modeloIndividual.name}).eq("id",envios[i].id);
+      const modeloMeta=modelosAviso.find(m=>m.name===modeloIndividual?.name);
+      const corpo=String(modeloMeta?.components?.find((c:any)=>c.type==="BODY")?.text||"").replace(/\{\{(\d+)\}\}/g,(_m,n)=>modeloIndividual?.variaveis[Number(n)-1]??"");
+      const rodape=String(modeloMeta?.components?.find((c:any)=>c.type==="FOOTER")?.text||"");
+      const botoes=(modeloMeta?.components?.find((c:any)=>c.type==="BUTTONS")?.buttons||[]).map((b:any)=>({type:b.type,text:b.text,...(b.type==="URL"?{url:b.url}:{})}));
+      const {error:registroErro}=await supabase.from("campanhas_whatsapp_envios").update({modelo_utilidade:modeloIndividual.name,nome_utilidade:nome||null,mensagem_personalizada:[corpo,rodape].filter(Boolean).join("\n\n"),botoes_personalizados:botoes}).eq("id",envios[i].id);
+      if(registroErro) throw Error("Não foi possível registrar o conteúdo do aviso.");
     }
     const resultado = await enviar(String(envios[i].telefone), mensagem, aviso?null:imagem_url, aviso?null:video_url, modeloIndividual, aviso?null:media_id);
     if (resultado.sucesso) {
