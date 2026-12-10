@@ -44,7 +44,7 @@ export function WhatsAppIAV2Pilot({dark}:{dark:boolean}) {
         onClick={()=>action("pilot_config")} className="rounded-lg bg-[#007c66] text-white px-3 py-2 text-sm disabled:opacity-50">Autorizar meu número</button>
       <button type="button" disabled={busy} onClick={()=>action("pilot_config",true)} className={"rounded-lg border px-3 py-2 text-sm "+border}>Desligar piloto</button>
     </div>
-    <p className="text-xs opacity-80">Depois de autorizar, mantenha a IA geral desligada, coloque apenas sua conversa em modo IA e envie uma mensagem fictícia à loja. Confira a prévia em até 5 minutos.</p>
+    <p className="text-xs opacity-80">Depois de autorizar, mantenha a IA geral desligada e envie uma mensagem fictícia à loja. Confira a prévia em até 5 minutos.</p>
     <button type="button" disabled={busy||!confirmed||status?.mode!=="shadow"} onClick={()=>action("pilot_preview")}
       className="rounded-lg bg-[#007c66] text-white px-3 py-2 text-sm disabled:opacity-50">Simular última mensagem do meu WhatsApp</button>
     {error&&<p role="alert" className="text-sm text-red-500">{error}</p>}
