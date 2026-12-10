@@ -361,6 +361,7 @@ function AdminCampaignPage() {
       toast.success("Campanha de avisos iniciada: "+data.total+" destinatários.");
       setPrevisaoValidada(null);setRotaConfirmada(false);setContatosEditaveis([]);
       queryClient.invalidateQueries({queryKey:["campanhas-historico"]});
+      if(data.campanha_id) setCampanhaDetalhes(data.campanha_id);
       setTabAtivo("historico");
     } catch(e:any){toast.error(e.message);} finally{setValidandoAvisos(false);}
   };
@@ -2786,11 +2787,12 @@ function AdminCampaignPage() {
                   </div>
 
                   {/* Lista de envios */}
-                  <div className="max-h-64 overflow-y-auto space-y-1">
+                  <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-gray-600"><strong>{enviosCampanha.length} registros</strong> · {enviosCampanha.filter((e:any)=>e.status==="pendente").length} pendentes · {enviosCampanha.filter((e:any)=>e.status==="falhou").length} falhas · {enviosCampanha.filter((e:any)=>e.status==="bloqueado").length} bloqueados</div>
+                  <div className="max-h-[32rem] overflow-y-auto space-y-2">
                     {enviosCampanha.map((envio: any, idx: number) => (
                       <div
                         key={envio.id || idx}
-                        className={`flex items-center justify-between px-3 py-2 rounded text-sm ${
+                        className={`flex flex-wrap items-start justify-between gap-2 px-3 py-2 rounded text-sm ${
                           envio.status === "enviado"
                             ? "bg-green-50"
                             : envio.status === "falhou"
@@ -2800,8 +2802,11 @@ function AdminCampaignPage() {
                                 : "bg-gray-50"
                         }`}
                       >
-                        <div className="flex items-center gap-2">
+                        <div className="min-w-0 flex-1 space-y-1">
                           <span className="text-xs font-mono text-gray-600">{envio.telefone}</span>
+                          {envio.cidade_utilidade && <p className="text-xs text-gray-700">{envio.nome_utilidade|| (envio.modelo_utilidade==="utilidade_sem_nome_entrega"?"Sem nome":"")} · {envio.cidade_utilidade} · <span className="text-gray-500">{envio.modelo_utilidade==="utilidade_sem_nome_entrega"?"Modelo sem nome":"Modelo com nome"}</span></p>}
+                          {envio.mensagem_personalizada ? <details className="text-xs"><summary className="cursor-pointer font-medium text-green-800">{["enviado","entregue","lido"].includes(envio.status)?"Ver mensagem enviada":"Ver mensagem da tentativa"}</summary><div className="mt-2 rounded-lg border bg-white p-3 whitespace-pre-wrap break-words">{envio.mensagem_personalizada}{Array.isArray(envio.botoes_personalizados)&&envio.botoes_personalizados.map((b:any,i:number)=><div key={i} className="mt-2 rounded border px-2 py-1 text-center text-green-700 font-medium">{b.text}</div>)}</div></details> : envio.cidade_utilidade && <p className="text-[11px] text-gray-500">{envio.status==="pendente"?"O texto individual será registrado na tentativa de envio.":"Conteúdo individual não registrado nesta tentativa antiga."}</p>}
+                          {envio.erro_mensagem && <p className="text-xs break-words text-red-700">{envio.erro_mensagem}</p>}
                         </div>
                         <div className="flex items-center gap-2">
                           {envio.status === "enviado" && (
@@ -2824,6 +2829,7 @@ function AdminCampaignPage() {
                           {envio.status === "pendente" && (
                             <span className="text-xs font-bold text-yellow-600">⏳ Pendente</span>
                           )}
+                          {envio.status === "bloqueado" && <span className="text-xs font-bold text-gray-700">Bloqueado</span>}
                           {envio.enviado_em && (
                             <span className="text-xs text-gray-400">
                               {new Date(envio.enviado_em).toLocaleTimeString("pt-BR", {
