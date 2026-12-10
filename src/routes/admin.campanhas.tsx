@@ -321,6 +321,21 @@ function AdminCampaignPage() {
   const [rotaConfirmada,setRotaConfirmada] = useState(false);
   const chavePrevisao = JSON.stringify([contatosEditaveis,cidadesRotaAviso]);
   const cidadesRotaOpcoes = ["São Bento do Sul","Corupá","Rio Negrinho","Campo Alegre","Piên","Mafra","Rio Negro"];
+  const [anterior,setAnterior] = useState({telefone:"",nome:"",cidade:"",data:"",evidencia:"",solicitacao_especifica:false});
+  const [salvandoAnterior,setSalvandoAnterior] = useState(false);
+  const registrarAnterior = async () => {
+    if(salvandoAnterior||!anterior.solicitacao_especifica) return;
+    setSalvandoAnterior(true);
+    try {
+      const {data,error}=await supabase.functions.invoke("whatsapp-campanha-enviar",{body:{action:"registrar_solicitacao_anterior",solicitacao_anterior:anterior}});
+      if(error||!data?.success) {
+        const detalhe=error?.context instanceof Response?await error.context.json().catch(()=>null):null;
+        throw Error(detalhe?.error||data?.error||error?.message||"Não foi possível registrar.");
+      }
+      toast.success("Solicitação anterior registrada.");
+      setAnterior({telefone:"",nome:"",cidade:"",data:"",evidencia:"",solicitacao_especifica:false});setPrevisaoValidada(null);setRotaConfirmada(false);
+    } catch(e:any){toast.error(e.message);} finally{setSalvandoAnterior(false);}
+  };
   const consultarAvisos = async () => {
     if(validandoAvisos) return;
     setValidandoAvisos(true); setRotaConfirmada(false); setPrevisaoValidada(null);
@@ -1867,6 +1882,19 @@ function AdminCampaignPage() {
             </div>}
             {categoriaCampanha === "UTILITY" && <div className="rounded-xl border border-green-200 p-4 space-y-3">
               <h3 className="font-bold text-sm">Validar e enviar avisos de entrega</h3>
+              <details className="rounded-lg border border-gray-200 p-3">
+                <summary className="cursor-pointer text-sm font-medium">Aproveitar solicitação documentada do WhatsApp anterior</summary>
+                <p className="mt-2 text-xs text-gray-600">Registre apenas solicitações de avisos de entrega que o cliente realmente fez. A autorização genérica de marketing não equivale a essa solicitação. Não sobrescreve cancelamentos.</p>
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  <label className="text-xs">Telefone<Input value={anterior.telefone} onChange={e=>setAnterior(a=>({...a,telefone:e.target.value}))} placeholder="DDD + número"/></label>
+                  <label className="text-xs">Nome (opcional)<Input value={anterior.nome} onChange={e=>setAnterior(a=>({...a,nome:e.target.value}))}/></label>
+                  <label className="text-xs">Cidade<select className="w-full border rounded-md p-2" value={anterior.cidade} onChange={e=>setAnterior(a=>({...a,cidade:e.target.value}))}><option value="">Selecione</option>{cidadesRotaOpcoes.map(c=><option key={c}>{c}</option>)}</select></label>
+                  <label className="text-xs">Data da solicitação<Input type="date" value={anterior.data} onChange={e=>setAnterior(a=>({...a,data:e.target.value}))}/></label>
+                </div>
+                <label className="block mt-2 text-xs">Referência verificável (ex.: ID da mensagem ou registro da conversa)<Input value={anterior.evidencia} onChange={e=>setAnterior(a=>({...a,evidencia:e.target.value}))}/></label>
+                <label className="flex items-start gap-2 mt-2 text-xs"><input type="checkbox" checked={anterior.solicitacao_especifica} onChange={e=>setAnterior(a=>({...a,solicitacao_especifica:e.target.checked}))}/>Conferi o registro: o cliente solicitou especificamente avisos de entrega nesta cidade e não revogou a autorização.</label>
+                <Button type="button" variant="outline" className="mt-2" disabled={salvandoAnterior||!anterior.telefone||!anterior.cidade||!anterior.data||anterior.evidencia.trim().length<12||!anterior.solicitacao_especifica} onClick={()=>void registrarAnterior()}>Registrar solicitação anterior</Button>
+              </details>
               <p className="text-xs text-gray-600">Selecione as cidades que terão entregas amanhã. A fila será montada apenas com números inscritos, sem descadastro, usando a cidade e o nome registrados na solicitação. A agenda semanal será conferida pelo servidor.</p>
               <div className="grid gap-2 sm:grid-cols-2">{cidadesRotaOpcoes.map(c=> <label key={c} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cidadesRotaAviso.includes(c)} disabled={validandoAvisos} onChange={e=>{setRotaConfirmada(false);setCidadesRotaAviso(old=>e.target.checked?[...old,c]:old.filter(x=>x!==c));}}/>{c}</label>)}</div>
               <Button type="button" variant="outline" disabled={validandoAvisos||!cidadesRotaAviso.length||!contatosEditaveis.length||contatosEditaveis.length>LIMITE_CAMPANHA} onClick={()=>void consultarAvisos()}>{validandoAvisos?"Consultando...":"Validar destinatários e modelos na Meta"}</Button>
