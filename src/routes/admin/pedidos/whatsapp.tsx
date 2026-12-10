@@ -431,6 +431,7 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
     if (!carregamentoAutomatico) dadosEditadosRef.current = true;
     setSelectedCustomer(profile);
     if (profile.historico) setEmail(profile.email || "");
+    else if (selectedCustomer?.historico) setEmail("");
     setSalvarEnderecoCadastro(false);
     setCustomerSearch("");
     setNome(profile.nome || nome);
@@ -1048,7 +1049,7 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
         <h2 className="font-bold">Cliente</h2>
         <Input aria-label="Nome do cliente" value={nome} onChange={e=>setNome(e.target.value)} placeholder="Nome do cliente"/>
         <Input aria-label="Telefone" value={telefone} onChange={e=>setTelefone(e.target.value)} placeholder="Telefone"/>
-        <details className="text-xs"><summary className="cursor-pointer text-green-800 font-semibold">Cadastro e e-mail {selectedCustomer ? "· vinculado" : ""}</summary>
+        <details className="text-xs"><summary className="cursor-pointer text-green-800 font-semibold">Cadastro e e-mail {selectedCustomer ? selectedCustomer.historico ? "· histórico comercial" : "· vinculado" : ""}</summary>
           <div className="space-y-2 pt-2">
             <Input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="E-mail (opcional)"/>
             <Input value={customerSearch} onChange={e=>setCustomerSearch(e.target.value)} placeholder="Buscar cliente por nome ou telefone"/>
@@ -1147,12 +1148,10 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
           <section className="bg-white border rounded-xl p-5 space-y-3">
             <h2 className="font-bold text-gray-800 flex items-center gap-2">
               <UserRoundCheck size={18} className="text-green-700" />
-              Vincular à conta do cliente
+              Buscar cliente
             </h2>
             <p className="text-xs text-gray-500">
-              Selecione quem já possui conta no site, se houver. Com telefone válido,
-              o cliente também fica salvo no cadastro comercial do WhatsApp para repetir pedidos,
-              sem criar uma conta de login.
+              Busque clientes com conta no site ou registrados no histórico comercial do WhatsApp. Selecionar um cliente manual preenche os dados sem criar uma conta.
             </p>
             {selectedCustomer ? (
               <div className="flex items-center justify-between gap-3 rounded-lg border border-green-300 bg-green-50 p-3">
@@ -1270,7 +1269,7 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder={selectedCustomer && !selectedCustomer.historico ? "Será usado o e-mail da conta do site" : "E-mail para receber a confirmação"}
                 />
-                {selectedCustomer && (
+                {selectedCustomer && !selectedCustomer.historico && (
                   <p className="text-xs text-green-700 mt-1">
                     Para pedidos vinculados, a confirmação é enviada automaticamente ao e-mail de login do cliente.
                   </p>
@@ -1371,7 +1370,7 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
                 <label className="text-xs font-bold text-gray-500">Referência de entrega</label>
                 <Input value={referencia} onChange={(e) => setReferencia(e.target.value)} />
               </div>
-              {selectedCustomer && (
+              {selectedCustomer && !selectedCustomer.historico && (
                 <div className={`rounded-xl border p-3 text-sm ${enderecoDiferente ? "border-amber-300 bg-amber-50 text-amber-950" : "border-green-200 bg-green-50 text-green-900"}`}>
                   <p className="flex items-center gap-2 font-semibold">
                     {enderecoDiferente ? <AlertTriangle size={17} /> : <MapPin size={17} />}
