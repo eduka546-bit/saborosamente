@@ -25,20 +25,23 @@ function current(s: PilotSnapshot, now: number): boolean {
 export function pilotHistory(messages: PilotMessage[], now: number): Turn[] {
   const prior = messages.slice(0, -1);
   const result: Turn[] = [];
-  let hasPilot = false;
+  let expectingAssistant = true;
   for (let i = prior.length - 1; i >= 0 && result.length < 20; i--) {
     const m = prior[i];
     const age = now - Date.parse(String(m.timestamp ?? ""));
     if (!Number.isFinite(age) || age < 0 || age > 30 * 60_000 ||
       typeof m.content !== "string" || m.automatica_externa) break;
-    if (m.role === "assistant" && m.content.startsWith(PILOT_PREFIX)) {
-      hasPilot = true;
+    if (expectingAssistant && m.role === "assistant" && m.content.startsWith(PILOT_PREFIX)) {
+      expectingAssistant = false;
       result.unshift({ role: "assistant", text: m.content.slice(PILOT_PREFIX.length, 1500) });
-    } else if (m.role === "user") {
+    } else if (!expectingAssistant && m.role === "user") {
+      expectingAssistant = true;
       result.unshift({ role: "customer", text: m.content.slice(0, 1500) });
     } else break;
   }
-  return hasPilot ? result : [];
+  // Drop an unmatched oldest assistant; only completed pilot pairs enter context.
+  if (result[0]?.role === "assistant") result.shift();
+  return result;
 }
 function revision(s: PilotSnapshot): string {
   return JSON.stringify([s.conversationId, s.messages]);
