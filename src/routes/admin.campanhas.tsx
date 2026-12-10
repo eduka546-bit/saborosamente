@@ -37,6 +37,10 @@ export const Route = createFileRoute("/admin/campanhas")({
 // Tarifa de lista da Meta para template de Marketing entregue a destinatários
 // no Brasil. A cobrança efetiva continua sendo a apurada pela Meta.
 const TARIFA_MARKETING_BR = 0.3217;
+const TARIFA_UTILIDADE_BR = 0.035;
+const tarifaCategoria = (categoria: unknown) => categoria === "UTILITY" ? TARIFA_UTILIDADE_BR : categoria === "MARKETING" ? TARIFA_MARKETING_BR : null;
+const nomeCategoria = (categoria: unknown) => categoria === "UTILITY" ? "Utilidade" : categoria === "MARKETING" ? "Marketing" : "Categoria não registrada";
+const custoCategoria = (quantidade: number, categoria: unknown) => { const tarifa = tarifaCategoria(categoria); return tarifa === null ? "Não disponível" : formatarMoeda(quantidade * tarifa); };
 const WHATSAPP_DRAFT_KEY = "saborosamente:whatsapp-marketing:rascunho:v1";
 const LIMITE_CAMPANHA = 2000;
 const PAGINA_CONTATOS = 1000;
@@ -268,6 +272,7 @@ function AdminCampaignPage() {
 
   // Estado para templates
   const [templateSelecionado, setTemplateSelecionado] = useState<any>(draftInicial.current.templateSelecionado);
+  const [categoriaCampanha, setCategoriaCampanha] = useState<"MARKETING" | "UTILITY">(draftInicial.current.templateSelecionado?.category === "UTILITY" ? "UTILITY" : "MARKETING");
   const [templateVariaveis, setTemplateVariaveis] = useState<string[]>(draftInicial.current.templateVariaveis);
   const [usarTemplate, setUsarTemplate] = useState(draftInicial.current.usarTemplate);
   const [novoTemplate, setNovoTemplate] = useState({
@@ -748,6 +753,11 @@ function AdminCampaignPage() {
         );
       }
 
+      const { data: modelosAtuais, error: erroModelosAtuais } = await supabase.functions.invoke("whatsapp-templates");
+      if (erroModelosAtuais || !Array.isArray(modelosAtuais?.templates)) throw new Error("Não foi possível confirmar a categoria atual do modelo na Meta.");
+      const modeloAtual = modelosAtuais.templates.find((m: any) => m.name === templateSelecionado.name && m.language === templateSelecionado.language);
+      if (!modeloAtual || modeloAtual.status !== "APPROVED" || modeloAtual.category !== categoriaCampanha) throw new Error("O modelo não está aprovado na categoria escolhida. Atualize os templates.");
+      if (categoriaCampanha === "UTILITY") throw new Error("Envio coletivo de utilidade ainda bloqueado: falta validar a autorização específica e o vínculo de cada destinatário com o aviso. Use a prévia para simular custos.");
       if (templateVariaveis.some((variavel) => !variavel.trim())) {
         throw new Error("Preencha todas as variáveis do template antes de enviar");
       }
@@ -764,6 +774,7 @@ function AdminCampaignPage() {
       }
 
       const templateConfig = {
+        category: categoriaCampanha,
         name: templateSelecionado.name as string,
         language: templateSelecionado.language as string,
         variaveis: [...templateVariaveis],
@@ -861,6 +872,7 @@ function AdminCampaignPage() {
           template:
             usarTemplate && templateSelecionado
               ? {
+                  category: categoriaCampanha,
                   name: templateSelecionado.name,
                   language: templateSelecionado.language,
                   variaveis: templateVariaveis,
@@ -1326,12 +1338,21 @@ function AdminCampaignPage() {
                     </span>
                   </div>
 
+                  <div className="grid grid-cols-2 gap-2">
+                    {(["MARKETING", "UTILITY"] as const).map(categoria => (
+                      <button type="button" key={categoria} onClick={() => { if(categoria !== categoriaCampanha) { setCategoriaCampanha(categoria); setTemplateSelecionado(null); setTemplateVariaveis([]); setMensagem(""); } }} className={`rounded-xl border p-3 text-left text-sm ${categoriaCampanha === categoria ? "border-green-600 bg-green-50 text-green-800" : "border-gray-200 text-gray-600"}`}>
+                        <strong>{nomeCategoria(categoria)}</strong>
+                        <span className="block text-xs mt-1">R$ {categoria === "UTILITY" ? "0,035" : "0,3217"} por entrega (referência)</span>
+                      </button>
+                    ))}
+                  </div>
+                  {categoriaCampanha === "UTILITY" && <p className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">Modo de teste e estimativa. O envio coletivo fica bloqueado até existir validação por destinatário da solicitação ou transação específica. Aprovação do modelo não substitui essa validação.</p>}
                   {/* Dropdown de templates */}
                   {templates.length > 0 && (
                     <select
                       value={templateSelecionado?.name || ""}
                       onChange={(e) => {
-                        const t = templates.find((t: any) => t.name === e.target.value);
+                        const t = templates.find((t: any) => t.name === e.target.value && t.category === categoriaCampanha && t.status === "APPROVED");
                         setTemplateSelecionado(t || null);
                         setTemplateVariaveis(t ? Array(t.numVars).fill("") : []);
                         if (t) setMensagem(t.body);
@@ -1340,7 +1361,7 @@ function AdminCampaignPage() {
                     >
                       <option value="">Selecione um template...</option>
                       {templates
-                        .filter((t: any) => t.status === "APPROVED")
+                        .filter((t: any) => t.status === "APPROVED" && t.category === categoriaCampanha)
                         .map((t: any) => (
                           <option key={t.name} value={t.name}>
                             {t.name} ({t.language}) — {t.status}
@@ -1704,12 +1725,20 @@ function AdminCampaignPage() {
               )}
             </div>
 
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
+              <strong>Simulação de custo · {nomeCategoria(categoriaCampanha)}</strong>
+              <p className="mt-1">Destinatários únicos: {new Set(contatosEditaveis.map(t => t.replace(/\D/g, "")).filter(Boolean)).size}</p>
+              <p className="text-lg font-bold">{custoCategoria(new Set(contatosEditaveis.map(t => t.replace(/\D/g, "")).filter(Boolean)).size, categoriaCampanha)}</p>
+              <p className="text-xs mt-1">Estimativa se todos forem entregues e tarifados. A cobrança efetiva é definida pela Meta.</p>
+              {categoriaCampanha === "UTILITY" && <p className="text-xs mt-1">Diferença simulada em relação ao marketing: {formatarMoeda(new Set(contatosEditaveis.map(t => t.replace(/\D/g, "")).filter(Boolean)).size * (TARIFA_MARKETING_BR - TARIFA_UTILIDADE_BR))}</p>}
+            </div>
             {/* Botão de Enviar */}
             <div className="space-y-3 pt-4">
               <Button
                 onClick={() => handleEnviar(contatosEditaveis.filter((t) => t.trim()))}
                 disabled={
                   enviando ||
+                  categoriaCampanha === "UTILITY" ||
                   restaurandoMidia ||
                   contatosEditaveis.filter((t) => t.trim()).length === 0 ||
                   !mensagem.trim()
@@ -2563,13 +2592,10 @@ function AdminCampaignPage() {
                     <div className="flex items-center gap-2 font-semibold">
                       <CircleDollarSign size={16} />
                       Estimativa Meta:{" "}
-                      {formatarMoeda(
-                        entreguesDetalhes * TARIFA_MARKETING_BR,
-                      )}
+                      {custoCategoria(entreguesDetalhes, campanhas.find((c: any) => c.id === campanhaDetalhes)?.template_config?.category)}
                     </div>
                     <p className="mt-1 text-xs text-emerald-700">
-                      Template Marketing no Brasil: {formatarMoeda(TARIFA_MARKETING_BR)} por
-                      mensagem entregue. A fatura da Meta é o valor final.
+                      {nomeCategoria(campanhas.find((c: any) => c.id === campanhaDetalhes)?.template_config?.category)} · estimativa pelas entregas confirmadas e categoria registrada no envio. A fatura da Meta é o valor final.
                     </p>
                   </div>
 
@@ -2662,10 +2688,10 @@ function AdminCampaignPage() {
                         className="font-medium text-emerald-700"
                         title="Estimativa baseada somente nas entregas confirmadas. Pode ser inferior à cobrança da Meta quando não há recibos; a fatura oficial é a referência."
                       >
-                        💰 Entregas confirmadas:{" "}
+                        💰 {nomeCategoria(campanha.template_config?.category)} · Entregas confirmadas:{" "}
                         {campanha.resumo?.sem_id_meta > 0 || !campanha.template_name
                           ? "custo indisponível (histórico antigo)"
-                          : formatarMoeda(Number(campanha.resumo?.entregues ?? 0) * TARIFA_MARKETING_BR)}
+                          : custoCategoria(Number(campanha.resumo?.entregues ?? 0), campanha.template_config?.category)}
                       </span>
                       {Number(campanha.resumo?.falhas ?? campanha.contatos_falhados) > 0 && (
                         <span className="text-red-600">
