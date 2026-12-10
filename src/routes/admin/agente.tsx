@@ -1635,7 +1635,8 @@ function ChatView({ conversa, dark, onBack, onToggleModo, iaAtiva, business }: a
   const ultimaMensagem = mensagens.at(-1);
   const idUltimaMensagem = ultimaMensagem?.whatsapp_message_id || ultimaMensagem?.timestamp || mensagens.length;
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    const scroller = bottomRef.current?.parentElement;
+    if (scroller) scroller.scrollTo({ top: scroller.scrollHeight, behavior: "instant" });
   }, [conversa.id, idUltimaMensagem]);
 
   useEffect(() => {
@@ -1878,7 +1879,7 @@ function ChatView({ conversa, dark, onBack, onToggleModo, iaAtiva, business }: a
 
   return (
     <div
-      className={`flex flex-col h-full ${t.chatBg}`}
+      className={`flex flex-col h-full min-h-0 overflow-hidden ${t.chatBg}`}
       style={{
         backgroundImage: dark
           ? "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cg fill='none' stroke='%238696a0' stroke-opacity='.055' stroke-width='1.4'%3E%3Cpath d='M18 23c8-9 19-6 21 2 2 8-5 15-16 20M117 19l9 9-9 9M72 17c8 0 14 6 14 14s-6 14-14 14-14-6-14-14 6-14 14-14Z'/%3E%3Cpath d='M19 92c9-8 21-5 25 5s-3 20-15 24M102 82l22 0M113 71l0 22M54 105c0-10 8-18 18-18s18 8 18 18-8 18-18 18-18-8-18-18Z'/%3E%3Cpath d='M132 123c5-6 14-4 16 2 2 7-4 12-12 17M13 143l10-10 10 10'/%3E%3C/g%3E%3C/svg%3E\")"
@@ -2076,7 +2077,7 @@ function ChatView({ conversa, dark, onBack, onToggleModo, iaAtiva, business }: a
         </div>
       )}
       {/* Mensagens */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-[6%] py-3 space-y-0.5">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-3 sm:px-[6%] py-3 space-y-0.5">
         {!hasNextPage && !buscaMsg && !somenteCampanha && paginasHistorico &&
           mensagensCompletas.length>0 && mensagensCompletas.length<=30 && (
           <p className={`mx-auto mb-3 max-w-xl rounded-lg border px-3 py-2 text-center text-[11px] ${t.textSub}`}
@@ -2775,10 +2776,10 @@ function AdminAgentePage() {
   }, [activeId]);
 
   return (
-    <div data-whatsapp-workspace className={`relative flex h-[calc(100vh-56px)] overflow-hidden ${t.app}`}>
+    <div data-whatsapp-workspace className={`relative flex h-full min-h-0 overflow-hidden ${t.app}`}>
       {/* ── Sidebar esquerda ── */}
       <div
-        className={`flex flex-col w-full md:w-[380px] shrink-0 border-r ${t.sidebar} ${t.divider} ${activeId && !showConfig ? "hidden md:flex" : "flex"}`}
+        className={`flex flex-col min-h-0 w-full md:w-[380px] shrink-0 border-r ${t.sidebar} ${t.divider} ${activeId && !showConfig ? "hidden md:flex" : "flex"}`}
       >
         {/* Header sidebar */}
         <div className={`h-[60px] flex items-center justify-between px-4 shrink-0 ${t.sidebarHeader}`}>
@@ -2918,7 +2919,7 @@ function AdminAgentePage() {
         </div>
 
         {/* Lista de conversas */}
-        <div className="flex-1 overflow-y-auto">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain">
           {isLoading ? (
             <div className="flex justify-center py-12">
               <Loader2 className="animate-spin text-[#00a884]" size={22} />
@@ -3030,7 +3031,7 @@ function AdminAgentePage() {
       </div>
 
       {/* ── Área principal (chat ou config) ── */}
-      <div className="flex-1 hidden md:flex flex-col overflow-hidden">
+      <div className="flex-1 min-h-0 min-w-0 hidden md:flex flex-col overflow-hidden">
         {showConfig ? (
           <PainelConfig
             dark={dark}
