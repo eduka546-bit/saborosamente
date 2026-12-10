@@ -2369,6 +2369,17 @@ function AdminAgentePage() {
 
   const t = dark ? DARK : LIGHT;
   const business = useWhatsAppBusiness();
+  const integridade = useQuery({
+    queryKey: ["whatsapp-integridade-painel"],
+    queryFn: async () => {
+      const { data, error } = await supabase.functions.invoke("whatsapp-send", { body: { action: "coexistence_status" } });
+      if (error || !data?.success) throw new Error("Não foi possível consultar a Meta");
+      return data;
+    },
+    refetchInterval: 120000,
+    refetchIntervalInBackground: false,
+    retry: 1,
+  });
 
   useQuery({
     queryKey: ["agente-config"],
@@ -2794,6 +2805,15 @@ function AdminAgentePage() {
               <Settings size={18} />
             </button>
           </div>
+        </div>
+
+        <div className={`flex items-center gap-2 px-3 py-2 shrink-0 border-b text-[11px] ${t.divider} ${t.textSub}`}>
+          <span className={`h-2 w-2 rounded-full shrink-0 ${integridade.isError ? "bg-red-500" : integridade.data?.success ? "bg-[#00a884]" : "bg-amber-500"}`}/>
+          <span className="min-w-0 flex-1" title="Consulta de leitura à API; não comprova a entrega de mensagens nem o funcionamento do webhook.">
+            {integridade.isError ? "Falha ao consultar a Meta" : integridade.data?.success ? "API Meta acessível" : "Consultando API Meta"}
+            {integridade.dataUpdatedAt > 0 && <span className="ml-1 opacity-70">· {new Date(integridade.dataUpdatedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>}
+          </span>
+          <button type="button" onClick={() => void integridade.refetch()} disabled={integridade.isFetching} className="font-semibold text-[#00a884] disabled:opacity-50">Verificar</button>
         </div>
 
         {/* Busca */}
