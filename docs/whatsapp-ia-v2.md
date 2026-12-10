@@ -64,3 +64,11 @@ A IA V2 não está ativada. Não usar com clientes reais nesta etapa.
 - Política testada por 17 casos escritos, mas ainda não conectada ao webhook. Não habilitar chave geral para contornar. A futura ligação exige controle de concorrência persistente, janela de atendimento, registro de envio, cancelamento e validação de texto livre; nenhuma tentativa de entrega incerta será repetida.
 - Não inserir número pessoal em código, GitHub ou configuração pública. O número será selecionado/confirmado pelo administrador e persistido de forma restrita ou configurado via secret no servidor.
 - A aba nova depende da função whatsapp-ia-v2-simulador publicada e da flag de simulação; a função continua desativada por padrão. A IA atual não foi alterada.
+
+## Cadência de retomada comercial (fase 4)
+Política pura, sem agendamento ou disparo. Começa apenas com intenção comercial confirmada e consentimento válido. Os tempos são medidos a partir da última mensagem genuína do cliente: 45 min, 6h e 22h. Limite conservador de 23h e horários 09h–19h de Brasília; não recuperar contatos perdidos, não reiniciar a janela com mensagens enviadas pela empresa. Cliente que responde encerra a sequência antiga; nova sequência exige reavaliação.
+- Carrinho ou produtos escolhidos: até 3 toques; interesse em preço: até 2; solicitação de cardápio: até 1; dúvida genérica ou ausência de interesse: nenhum.
+- Bloqueia reclamação, humano ativo, pedido concluído, recusa, opt-out, falta de consentimento, mensagens automáticas e entrega incerta. Considera campanhas e outras retomadas no limite de contatos em 24h.
+- Aguarda pelo menos 30 minutos da última resposta da empresa e 4h entre retomadas. Objetivo do segundo toque é trazer algo novo e útil; se não houver novidade verificável, não enviar. Terceiro toque sem pressão ou urgência falsa.
+- Antes de integração real, implementar estado persistente por contato, trava/idempotência atômica, revalidação de consentimento e compras no envio, classificação confiável de respostas genuínas, coordenação com campanhas, revisão das políticas Meta vigentes e piloto restrito. Fora da janela não enviar mensagem livre nem iniciar template automaticamente.
+- A política e os testes foram adicionados ao PR #76; não está ligada a cron, webhook ou campanhas.
