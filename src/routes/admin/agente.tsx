@@ -1430,8 +1430,16 @@ function ChatView({ conversa, dark, onBack, onToggleModo, iaAtiva, business }: a
     .map((msg) => Date.parse(String(msg.timestamp)))
     .filter(Number.isFinite)
     .reduce((ultima, instante) => Math.max(ultima, instante), 0);
-  const janela24hEncerrada = ultimaRespostaCliente === 0 ||
-    Date.now() - ultimaRespostaCliente >= 24 * 60 * 60 * 1000;
+  const [relogioJanela, setRelogioJanela] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setRelogioJanela(Date.now()), 15000);
+    const atualizar = () => setRelogioJanela(Date.now());
+    window.addEventListener("focus", atualizar);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", atualizar); };
+  }, []);
+  const restanteJanela = ultimaRespostaCliente ? Math.max(0, ultimaRespostaCliente + 86400000 - Math.max(relogioJanela, Date.now())) : 0;
+  const janela24hEncerrada = restanteJanela <= 0;
+  const minutosJanela = Math.ceil(restanteJanela / 60000);
   const { data: modelosDisponiveis = [], isLoading: carregandoModelos } = useQuery({
     queryKey: ["whatsapp-modelos-simples"],
     queryFn: async () => {
@@ -1961,6 +1969,13 @@ function ChatView({ conversa, dark, onBack, onToggleModo, iaAtiva, business }: a
       </div>
 
       {!somenteCampanha && (
+        <div className={`mx-4 mt-2 shrink-0 flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${janela24hEncerrada ? "border-amber-500/50 text-amber-600" : restanteJanela <= 3600000 ? "border-orange-500/50 text-orange-500" : "border-[#00a884]/30 text-[#00a884]"}`}>
+          <Clock size={15}/>
+          <span className="font-semibold">{janela24hEncerrada ? "Janela de atendimento encerrada ou sem horário confirmado" : `Janela de atendimento: ${Math.floor(minutosJanela / 60)}h ${minutosJanela % 60}min restantes`}</span>
+          {!janela24hEncerrada && restanteJanela <= 3600000 && <span className="ml-auto font-semibold">Vence em breve</span>}
+        </div>
+      )}
+      {!somenteCampanha && (
         <div className="shrink-0 px-4 pt-2 flex flex-wrap items-center gap-2 justify-end">
           <button onClick={() => setSalesDialog({mode: "catalog"})} className={`flex gap-1 items-center rounded-lg px-2 py-1.5 text-xs font-semibold ${t.text} hover:bg-black/10`}><Store size={15}/> Catálogo</button>
           <WhatsAppHistoricoImport key={conversa.id} conversaId={conversa.id}
@@ -2336,6 +2351,11 @@ function AdminAgentePage() {
   const [config, setConfig] = useState<any>(null);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
+  const [relogioFila, setRelogioFila] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setRelogioFila(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [activeId, setActiveIdState] = useState<string | null>(()=>lerEstadoWhatsApp("sm:wa:active",null));
   const setActiveId = (id: string | null) => { salvarEstadoWhatsApp("sm:wa:active",id);setActiveIdState(id); };
   const [showConfig, setShowConfig] = useState(false);
@@ -2853,6 +2873,14 @@ function AdminAgentePage() {
               const isCampanha = c.somenteCampanha === true;
               const lastMsg = c.mensagens?.at(-1);
               const pendente = !isCampanha && precisaResponder(c);
+              const uteisFila = (Array.isArray(c.mensagens) ? c.mensagens : []).filter((m: any) => m?.role === "user" || m?.role === "assistant");
+              const ultimoClienteFila = [...uteisFila].reverse().find((m: any) => m.role === "user");
+              const timestampFila = Date.parse(String(ultimoClienteFila?.timestamp ?? ""));
+              const janelaFila = Number.isFinite(timestampFila) ? timestampFila + 86400000 - relogioFila : null;
+              const ultimoAtendenteFila = uteisFila.map((m: any) => m.role).lastIndexOf("assistant");
+              const primeiroPendenteFila = uteisFila.slice(ultimoAtendenteFila + 1).find((m: any) => m.role === "user");
+              const inicioEsperaFila = Date.parse(String(primeiroPendenteFila?.timestamp ?? ""));
+              const esperaFila = Number.isFinite(inicioEsperaFila) ? Math.max(0, Math.floor((relogioFila - inicioEsperaFila) / 60000)) : null;
               const naoRespondidas = pendente ? [...(c.mensagens || [])].reverse().findIndex((m: any) => m?.role === "assistant") : 0;
               const avatarColor = "bg-[#6a7175]";
               const estado = business.mapa.get(c.id) ?? estadoPadrao(c.id);
@@ -2902,6 +2930,9 @@ function AdminAgentePage() {
                       ) : null}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1">
+                      {pendente && esperaFila !== null && <span className="text-[10px] font-semibold text-orange-500">Espera: {esperaFila >= 60 ? Math.floor(esperaFila / 60) + "h " + esperaFila % 60 + "min" : esperaFila + "min"}</span>}
+                      {!isCampanha && janelaFila !== null && janelaFila > 0 && janelaFila <= 3600000 && <span className="rounded bg-orange-500/15 px-1 text-[10px] font-semibold text-orange-500">Janela: {Math.ceil(janelaFila / 60000)}min</span>}
+                      {pendente && janelaFila !== null && janelaFila <= 0 && <span className="text-[10px] text-amber-600">Janela encerrada</span>}
                       {etiquetasConversa.slice(0, 2).map((e) => (
                         <span key={e.id} className="rounded-full px-1.5 py-0.5 text-[9px] font-semibold text-white"
                           style={{ backgroundColor: e.cor }}>{e.nome}</span>
