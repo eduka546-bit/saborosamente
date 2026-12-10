@@ -108,7 +108,10 @@ export function lerCodigosPorGramatura(linhas: string[]): {
   avisos: string[];
 } | null {
   const cabecalho = /^(?:(?:tamanho|peso|gramatura)\s*:\s*)?(200|300|400)\s*g(?:\s*\([PMG]\))?\s*:?$/i;
-  const existeCabecalho = linhas.some(l => cabecalho.test(l.trim()));
+  // Atalhos: "200g - 1-2-3" = 1 de cada TD; "2x 300 - 1-2" = 2 de cada TD.
+  // A linha inteira deve ser uma lista de códigos, nunca um preço ou endereço.
+  const listaInline = /^(?:(\d+)\s*[x×]\s*)?(200|300|400)\s*g?\s*[-–:]\s*(\d{1,2}(?:\s*[-–]\s*\d{1,2})*)\s*$/i;
+  const existeCabecalho = linhas.some(l => cabecalho.test(l.trim()) || listaInline.test(l.trim()));
   if (!existeCabecalho) return null;
 
   let pesoAtual: PesoPedido | null = null;
@@ -121,7 +124,17 @@ export function lerCodigosPorGramatura(linhas: string[]): {
       pesoAtual = (titulo[1] + "g") as PesoPedido;
       continue;
     }
-    const codigosDaLinha = lerCodigos(linha);
+    const inline = linha.trim().match(listaInline);
+    if (inline) pesoAtual = (inline[2] + "g") as PesoPedido;
+    const quantidadeInline = inline ? Number(inline[1] ?? 1) : 1;
+    const numerosInline = inline ? inline[3].split(/\s*[-–]\s*/) : [];
+    if (inline && (!Number.isSafeInteger(quantidadeInline) || quantidadeInline <= 0 || numerosInline.some(num => Number(num) <= 0))) {
+      avisos.push("Lista de sabores inválida: confira as quantidades e os códigos TD.");
+      continue;
+    }
+    const codigosDaLinha = inline
+      ? numerosInline.map(num => ({ codigo: codigo("TD", num), quantidade: quantidadeInline }))
+      : lerCodigos(linha);
     if (!codigosDaLinha.length) continue;
     if (!pesoAtual) {
       avisos.push("Há códigos antes do primeiro cabeçalho de gramatura. Informe o tamanho desses itens.");
