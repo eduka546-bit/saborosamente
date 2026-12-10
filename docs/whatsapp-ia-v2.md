@@ -85,3 +85,10 @@ Política pura, sem agendamento ou disparo. Começa apenas com intenção comerc
 - A consulta de leitura confirmou uma configuração de loja e ausência de override precos_marmita; o carrinho usa normalizarPrecosMarmita nesse caso. Ajustado o adaptador V2 para usar exatamente a mesma tabela padrão apenas quando não há override. A tabela personalizada incompleta segue bloqueada. Nenhum preço do banco foi alterado.
 - O simulador da versão anterior (commit e6591c6) foi publicado no Supabase como função nova, com JWT obrigatório e flag de habilitação administrativa. Ele ainda precisa receber o patch de paridade após validação de CI.
 - Webhook whatsapp-agent permanece na versão anterior de produção; flags e número do piloto não foram alterados.
+
+## Laboratório administrativo — liberação
+- A função de simulação tem JWT obrigatório e verifica a sessão e a função admin no banco antes de consultar catálogo ou modelo. Não utiliza históricos reais, não envia WhatsApp e não cria pedidos.
+- A flag WHATSAPP_IA_V2_SIMULATOR_ENABLED passa a ser uma pausa explícita (false); por padrão o laboratório administrativo está disponível, independente da IA global. As flags de piloto e envio real permanecem desligadas por padrão.
+- Diagnóstico autenticado (mode=diagnostics) consulta os dados comerciais, retorna quantidade de variantes, fonte dos preços, presença da configuração do modelo e estado do laboratório. Não chama a OpenAI, não retorna chaves ou registros privados. Chave presente não prova que o modelo responde.
+- Compatibilidade CORS segue os cabeçalhos da função administrativa anterior.
+- A consulta de schema no Supabase confirmou os campos necessários. Teste real de sessão administrativa e geração ainda requer interação do administrador.
