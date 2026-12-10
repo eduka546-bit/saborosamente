@@ -27,20 +27,20 @@ type Payload = {
   midia_tipo: string;
   template?: Template | null;
   media_id?: string | null;
-  action?: "validar_midia" | "cancelar" | "reincluir_falhas" | "excluir" | "prever_avisos" | "enviar_avisos" | "registrar_solicitacao_anterior";
+  action?: "validar_midia" | "cancelar" | "reincluir_falhas" | "excluir" | "prever_avisos" | "enviar_avisos" | "registrar_solicitacao_anterior" | "retomar_avisos";
   solicitacao_anterior?: { telefone:string; nome?:string; cidade:string; evidencia:string; data:string; solicitacao_especifica:boolean };
   cidades?: string[];
   nome_campanha?: string;
   confirmar_rota?: boolean;
 };
-type Resultado = { sucesso: boolean; erro?: string; metaMessageId?: string };
+type Resultado = { sucesso: boolean; erro?: string; metaMessageId?: string; codigo?: number };
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 async function resultadoMeta(res: Response, fallback: string): Promise<Resultado> {
-  const json = await res.json().catch(() => ({})) as { error?: { message?: string }; messages?: { id?: string }[] };
+  const json = await res.json().catch(() => ({})) as { error?: { message?: string; code?: number }; messages?: { id?: string }[] };
   if (res.ok) return { sucesso: true, metaMessageId: json.messages?.[0]?.id };
-  return { sucesso: false, erro: json.error?.message || fallback };
+  return { sucesso: false, erro: json.error?.message || fallback, codigo: json.error?.code };
 }
 
 
@@ -188,7 +188,7 @@ function respostaJson(dados: Record<string, unknown>, status = 200): Response {
 async function gerenciarCampanha(id: string, acao: "cancelar" | "reincluir_falhas" | "excluir"): Promise<Response> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return respostaJson({ error: "Identificador da campanha inválido." }, 400);
   const { data: campanha, error } = await supabase.from("campanhas_whatsapp")
-    .select("id,status").eq("id", id).maybeSingle();
+    .select("id,status,template_config").eq("id", id).maybeSingle();
   if (error) throw error;
   if (!campanha) return respostaJson({ error: "Campanha não encontrada." }, 404);
 
@@ -210,6 +210,13 @@ async function gerenciarCampanha(id: string, acao: "cancelar" | "reincluir_falha
     return respostaJson({ success: true, excluida: true });
   }
 
+  if(campanha.template_config?.aviso_entrega===true) {
+    if(!["pausada","erro","enviada"].includes(campanha.status) || campanha.template_config.data_entrega!==amanhaLocal().data) return respostaJson({error:"Aviso com data vencida ou campanha indisponível."},409);
+    const {data,error}=await supabase.rpc("whatsapp_reincluir_falhas_pagamento",{p_campanha:id});
+    if(error) throw error;
+    if(!data) return respostaJson({error:"Nenhuma falha de pagamento confirmada e ainda não reincluída. Tentativas incertas não serão repetidas."},409);
+    return respostaJson({success:true,status:"pausada",reincluidos:data});
+  }
   if (!["pausada", "erro", "enviada"].includes(campanha.status)) {
     return respostaJson({ error: "Pause a campanha antes de reincluir falhas. Campanhas canceladas não podem ser retomadas." }, 409);
   }
@@ -315,6 +322,9 @@ async function processar(payload: Payload): Promise<void> {
     const { data: atual } = await supabase.from("campanhas_whatsapp").select("status").eq("id", campanha_id).single();
     if (atual?.status !== "enviando") return;
     if (i > 0) await sleep(DELAY_MS);
+    const {data:estadoAntes,error:estadoAntesErro}=await supabase.from("campanhas_whatsapp").select("status").eq("id",campanha_id).single();
+    if(estadoAntesErro) throw estadoAntesErro;
+    if(estadoAntes?.status!=="enviando") return;
 
     // Respeita descadastro mesmo quando o contato já estava na fila da campanha.
     // Consulta imediatamente antes de cada envio para evitar disparos após PARAR.
@@ -363,11 +373,26 @@ async function processar(payload: Payload): Promise<void> {
         meta_message_id: resultado.metaMessageId ?? null,
         erro_mensagem: null,
       }).eq("id", envios[i].id);
+      if(resultado.metaMessageId) {
+        const {data:recibo,error:erroRecibo}=await supabase.from("whatsapp_recibos").select("status,error_code,error_message").eq("whatsapp_message_id",resultado.metaMessageId).maybeSingle();
+        if(erroRecibo) throw erroRecibo;
+        if(recibo?.status==="falhou") {
+          await supabase.from("campanhas_whatsapp_envios").update({status:"falhou",erro_mensagem:recibo.error_message||"Falha informada pela Meta"}).eq("id",envios[i].id);
+          if(recibo.error_code===131042) {
+            await supabase.from("campanhas_whatsapp").update({status:"pausada",updated_at:new Date().toISOString()}).eq("id",campanha_id).eq("status","enviando");
+            return;
+          }
+        }
+      }
     } else {
       await supabase.from("campanhas_whatsapp_envios").update({
         status: "falhou",
         erro_mensagem: resultado.erro,
       }).eq("id", envios[i].id);
+      if(resultado.codigo===131042 || /business eligibility payment issue/i.test(resultado.erro||"")) {
+        await supabase.from("campanhas_whatsapp").update({status:"pausada",updated_at:new Date().toISOString()}).eq("id",campanha_id).eq("status","enviando");
+        return;
+      }
     }
   }
 
@@ -451,6 +476,22 @@ Deno.serve(async (req: Request) => {
       if(error) throw Error("Não foi possível registrar a solicitação anterior.");
       return respostaJson({success:true});
     }
+    if(body.action==="retomar_avisos") {
+      if(authorization.caller!=="admin" || body.confirmar_rota!==true || !/^[0-9a-f-]{36}$/i.test(campanha_id)) return respostaJson({error:"Confirmação administrativa da rota obrigatória."},400);
+      const {data:c,error}=await supabase.from("campanhas_whatsapp").select("status,template_config,mensagem").eq("id",campanha_id).single();
+      if(error) throw error;
+      if(!c?.template_config?.aviso_entrega || !["pausada","erro"].includes(c.status) || c.template_config.data_entrega!==amanhaLocal().data) return respostaJson({error:"Campanha indisponível ou data de entrega vencida."},409);
+      await modelosAvisosAprovados();
+      const {data:pendentes,error:erroFila}=await supabase.from("campanhas_whatsapp_envios").select("telefone").eq("campanha_id",campanha_id).eq("status","pendente").limit(1000);
+      if(erroFila) throw erroFila;
+      if(!pendentes?.length) return respostaJson({error:"Nenhum envio pendente para retomar."},409);
+      const {data:assumida,error:erroEstado}=await supabase.from("campanhas_whatsapp").update({status:"enviando",updated_at:new Date().toISOString()}).eq("id",campanha_id).in("status",["pausada","erro"]).select("id").maybeSingle();
+      if(erroEstado) throw erroEstado;
+      if(!assumida) return respostaJson({error:"Campanha já está em andamento ou foi alterada."},409);
+      const payload:Payload={campanha_id,contatos:pendentes.map(x=>x.telefone),mensagem:c.mensagem,imagem_url:null,video_url:null,midia_tipo:"nenhuma",template:c.template_config};
+      EdgeRuntime.waitUntil(processar(payload).catch(async()=>{await supabase.from("campanhas_whatsapp").update({status:"erro",updated_at:new Date().toISOString()}).eq("id",campanha_id).eq("status","enviando");}));
+      return respostaJson({success:true,campanha_id,status:"enviando"},202);
+    }
     if (body.action === "prever_avisos" || body.action === "enviar_avisos") {
       const contatosAviso=Array.isArray(body.contatos)?body.contatos:[];
       const cidades=Array.isArray(body.cidades)?body.cidades:[];
@@ -503,7 +544,7 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
       if (error) throw error;
       if (!assumida) return new Response(JSON.stringify({ error: "Esta campanha já está em andamento ou foi concluída." }), { status: 409, headers: { "Content-Type": "application/json", ...CORS_HEADERS } });
-    } else if (campanha.status !== "enviando") {
+    } else if (campanha.status !== "enviando" || authorization.caller !== "service_role") {
       return new Response(JSON.stringify({ error: "Esta campanha já está concluída ou em erro." }), { status: 409, headers: { "Content-Type": "application/json", ...CORS_HEADERS } });
     }
 
