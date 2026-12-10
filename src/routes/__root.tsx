@@ -287,7 +287,7 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <AnalyticsObserver pathname={pathname} />
       <CartProvider>
-        <div className="flex min-h-screen flex-col bg-gradient-to-b from-primary/5 via-background to-background">
+        <div className={`flex flex-col bg-gradient-to-b from-primary/5 via-background to-background ${pathname.replace(/\/$/, "") === "/admin/agente" ? "h-dvh overflow-hidden" : "min-h-screen"}`}>
           {/* Decoração de fundo - gradiente nas laterais */}
           <div className="fixed inset-0 -z-10 pointer-events-none overflow-hidden">
             <div className="absolute -top-40 -left-40 w-96 h-96 rounded-full bg-primary/10 blur-3xl" />
@@ -298,7 +298,7 @@ function RootComponent() {
 
           {isAdminPath ? !isLoginPage && <AdminHeader /> : isKitchenPath || isAccessPath ? null : <SiteHeader />}
 
-          <main className="flex-1 relative z-10">
+          <main className={`flex-1 relative z-10 ${pathname.replace(/\/$/, "") === "/admin/agente" ? "min-h-0 overflow-hidden" : ""}`}>
             <Outlet />
           </main>
 
