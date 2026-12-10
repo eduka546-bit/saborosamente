@@ -33,11 +33,23 @@ export function WhatsAppIAV2Simulator({ dark }: { dark: boolean }) {
   const [automatic, setAutomatic] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [diagnostics, setDiagnostics] = useState<{ availableVariants: number; priceSource: string; modelConfigured: boolean; simulatorEnabled: boolean } | null>(null);
+  const [checking, setChecking] = useState(false);
   const running = useRef(false);
   const seq = useRef(0);
   const border = dark ? "border-white/15" : "border-slate-200";
   const muted = dark ? "text-slate-300" : "text-slate-600";
   const reset = () => { setEntries([]); setMessage(""); setError(""); };
+  async function check() {
+    if (checking || busy) return;
+    setChecking(true); setError(""); setDiagnostics(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("whatsapp-ia-v2-simulador", { body: { mode: "diagnostics" } });
+      if (error || !data?.diagnostics?.catalogReady) throw new Error("Não foi possível verificar as conexões do laboratório.");
+      setDiagnostics(data.diagnostics);
+    } catch (e) { setError(e instanceof Error ? e.message : "Falha no diagnóstico."); }
+    finally { setChecking(false); }
+  }
   async function run() {
     if (running.current || !confirmed || !message.trim()) return;
     const parts = message.split(/\n/).map(x => x.trim()).filter(Boolean);
@@ -83,6 +95,10 @@ export function WhatsAppIAV2Simulator({ dark }: { dark: boolean }) {
       <div className={"rounded-lg border p-3 flex gap-2 text-xs " + border}>
         <ShieldCheck size={18} className="shrink-0 text-[#00a884]"/>
         <p>Ambiente de simulação. Não envia WhatsApp, não cria pedidos, não ativa a IA global e não consulta históricos reais de clientes.</p>
+      </div>
+      <div className={"rounded-lg border p-3 space-y-2 " + border}>
+        <button type="button" onClick={check} disabled={checking || busy} className="text-sm font-medium text-[#00a884] disabled:opacity-50">{checking ? "Verificando..." : "Verificar conexões do laboratório"}</button>
+        {diagnostics && <div className="text-xs space-y-1"><p>Catálogo conectado: {diagnostics.availableVariants} variantes disponíveis</p><p>Preços: {diagnostics.priceSource}</p><p>Chave do modelo: {diagnostics.modelConfigured ? "configurada (respostas ainda precisam de teste)" : "não configurada"}</p><p>Laboratório: {diagnostics.simulatorEnabled ? "habilitado" : "pausado"}</p></div>}
       </div>
       <label className="flex gap-2 items-start text-sm">
         <input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} disabled={busy}/>

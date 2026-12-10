@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { createModel, minimizeText } from "./model";
 import { buildFacts } from "./facts";
+import { normalizarPrecosMarmita } from "../combo-rules";
 import { transcribeRecording } from "./transcription";
 
 const request = {
@@ -39,8 +40,13 @@ describe("IA V2 — adaptadores sem rede real", () => {
     await expect(createModel({ apiKey: "", fetcher })(request)).rejects.toThrow("model_not_configured");
     expect(fetcher).not.toHaveBeenCalled();
   });
-  it("recusa preço padrão quando a tabela atual está ausente", () => {
-    expect(() => buildFacts({ checkedAt: 1, products: [], rates: [], settings: {}, groups: [], ingredients: [] })).toThrow("unverified_price_table");
+  it("usa exatamente a tabela padrão do checkout se não há configuração própria", () => {
+    const facts = buildFacts({ checkedAt: 1, products: [], rates: [], settings: { parametros_loja: {} }, groups: [], ingredients: [] });
+    expect(facts.business.tabelaPrecosMarmitas).toEqual(normalizarPrecosMarmita(undefined));
+    expect(facts.business.origemTabelaPrecos).toBe("tabela padrão do checkout");
+  });
+  it("bloqueia uma tabela personalizada incompleta em vez de misturar valores", () => {
+    expect(() => buildFacts({ checkedAt: 1, products: [], rates: [], settings: { parametros_loja: { precos_marmita: { "200g": {unit: 16} } } }, groups: [], ingredients: [] })).toThrow("unverified_price_table");
   });
   it("filtra produtos ocultos, esgotados e com estoque incerto", () => {
     const price = { unit: 20, t5: 19, t10: 18, t20: 17 };

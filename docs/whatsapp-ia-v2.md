@@ -52,7 +52,7 @@ A IA V2 não está ativada. Não usar com clientes reais nesta etapa.
 - Entrada: syntheticOnly=true, messages (1–10 mensagens fictícias), history (0–30), flags simuladas e preferência. Áudio/imagem ainda são representados por texto interpretado; não aceita mídia diretamente.
 - Consulta somente dados comerciais atuais, sem histórico real de clientes. Não enviar dados pessoais na simulação; a minimização por padrões é parcial.
 - Usa OpenAI Responses com JSON Schema estrito, store=false, modelo configurável (padrão gpt-5.4-mini). Sem ferramentas externas. A chave fica no servidor.
-- Por segurança, não utiliza tabela de preço padrão se houver campos ausentes. Variantes esgotadas ou estoque incerto não entram na lista de sugestões. Sopas, complementos, bebidas, combos, personalizadas e condições finais de entrega exigem confirmação até integrar os cálculos específicos. O total do núcleo não é o preço final.
+- Por segurança, rejeita uma tabela personalizada incompleta; quando nenhuma tabela personalizada existe, utiliza a tabela padrão canônica do checkout. Variantes esgotadas ou estoque incerto não entram na lista de sugestões. Sopas, complementos, bebidas, combos, personalizadas e condições finais de entrega exigem confirmação até integrar os cálculos específicos. O total do núcleo não é o preço final.
 - Transcrição isolada via gpt-transcribe, português, arquivos até 16 MiB, sem persistência; ainda precisa integrar fluxo autorizado de mídia. Voz de saída ainda não implementada.
 - Testes escritos: 17 do núcleo + 8 dos adaptadores. Não considerar aprovados sem CI concluído.
 - Sem alteração das funções atuais, tabelas, secrets, campanhas ou configuração Meta.
@@ -72,3 +72,23 @@ Política pura, sem agendamento ou disparo. Começa apenas com intenção comerc
 - Aguarda pelo menos 30 minutos da última resposta da empresa e 4h entre retomadas. Objetivo do segundo toque é trazer algo novo e útil; se não houver novidade verificável, não enviar. Terceiro toque sem pressão ou urgência falsa.
 - Antes de integração real, implementar estado persistente por contato, trava/idempotência atômica, revalidação de consentimento e compras no envio, classificação confiável de respostas genuínas, coordenação com campanhas, revisão das políticas Meta vigentes e piloto restrito. Fora da janela não enviar mensagem livre nem iniciar template automaticamente.
 - A política e os testes foram adicionados ao PR #76; não está ligada a cron, webhook ou campanhas.
+
+## Piloto de texto integrado ao webhook (fase 5)
+- Flags de servidor (ausentes = desligado): WHATSAPP_IA_V2_PILOT_ENABLED, WHATSAPP_IA_V2_PILOT_NUMBER (número completo exato da Meta), WHATSAPP_IA_V2_PILOT_SEND_ENABLED (separada). Nunca registrar número pessoal no GitHub.
+- Mantém agente_config.ativo=false. Só conversa em modo ia, um evento de texto individual, deduplicação confirmada, mensagem mais recente com menos de 5 minutos. Mantém opt-out e filtro de robôs anteriores ao ramo. Não responde mídia nem lotes nesta etapa.
+- Releitura de configuração, modo, remetente e histórico antes do envio. Resposta explicitamente identificada como teste. Não realiza pedidos, pagamentos, disparos, áudios nem retomadas. Histórico limitado a pares recentes de respostas marcadas do próprio piloto.
+- Resultado registrado em agente_eventos, sem texto de proposta. Falha ou aceitação incerta nunca provoca reenvio automático. Aceite da API não equivale a entrega.
+- Simulador e piloto compartilham leitura comercial somente no servidor. A validação de texto livre continua parcial. Ainda existe intervalo de corrida entre releitura e envio externo; antes de ampliar o piloto, implementar coordenação persistente com atendimento humano e outbox. Não ativar o piloto sem revisão e teste de integração.
+- Não alterar conexão Meta, credenciais, chave geral ou número de teste sem autorização específica. A publicação do frontend não publica automaticamente as funções do Supabase.
+
+## Conferência no ambiente real
+- A consulta de leitura confirmou uma configuração de loja e ausência de override precos_marmita; o carrinho usa normalizarPrecosMarmita nesse caso. Ajustado o adaptador V2 para usar exatamente a mesma tabela padrão apenas quando não há override. A tabela personalizada incompleta segue bloqueada. Nenhum preço do banco foi alterado.
+- O simulador da versão anterior (commit e6591c6) foi publicado no Supabase como função nova, com JWT obrigatório e flag de habilitação administrativa. Ele ainda precisa receber o patch de paridade após validação de CI.
+- Webhook whatsapp-agent permanece na versão anterior de produção; flags e número do piloto não foram alterados.
+
+## Laboratório administrativo — liberação
+- A função de simulação tem JWT obrigatório e verifica a sessão e a função admin no banco antes de consultar catálogo ou modelo. Não utiliza históricos reais, não envia WhatsApp e não cria pedidos.
+- A flag WHATSAPP_IA_V2_SIMULATOR_ENABLED passa a ser uma pausa explícita (false); por padrão o laboratório administrativo está disponível, independente da IA global. As flags de piloto e envio real permanecem desligadas por padrão.
+- Diagnóstico autenticado (mode=diagnostics) consulta os dados comerciais, retorna quantidade de variantes, fonte dos preços, presença da configuração do modelo e estado do laboratório. Não chama a OpenAI, não retorna chaves ou registros privados. Chave presente não prova que o modelo responde.
+- Compatibilidade CORS segue os cabeçalhos da função administrativa anterior.
+- A consulta de schema no Supabase confirmou os campos necessários. Teste real de sessão administrativa e geração ainda requer interação do administrador.
