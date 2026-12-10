@@ -3005,7 +3005,7 @@ function AdminCampaignPage() {
                       <button type="button" disabled={Boolean(campanhaAcaoId || midiaTrocandoId)}
                         onClick={() => administrarCampanha(campanha, "reincluir_falhas")}
                         className="px-3 py-1 rounded text-xs font-bold border border-orange-300 text-orange-700 bg-orange-50 hover:bg-orange-100 disabled:opacity-50">
-                        ↻ Reincluir falhas
+                        {campanha.template_config?.aviso_entrega ? "↻ Reincluir falhas de pagamento" : "↻ Reincluir falhas"}
                       </button>
                     )}
                     {["rascunho", "enviando", "pausada", "erro"].includes(campanha.status) && (
@@ -3029,6 +3029,18 @@ function AdminCampaignPage() {
                       <button
                         onClick={async () => {
                           try {
+                            if(campanha.template_config?.aviso_entrega===true) {
+                              if(!window.confirm("Confirma que o pagamento foi regularizado e as entregas continuam previstas para amanhã? Somente destinatários pendentes serão retomados.")) return;
+                              const {data:retorno,error}=await supabase.functions.invoke("whatsapp-campanha-enviar",{body:{action:"retomar_avisos",campanha_id:campanha.id,confirmar_rota:true}});
+                              if(error || !retorno?.success) {
+                                const detalhe=error?.context instanceof Response?await error.context.json().catch(()=>null):null;
+                                throw Error(detalhe?.error||retorno?.error||error?.message||"Falha ao retomar.");
+                              }
+                              setCampanhaDetalhes(campanha.id);
+                              queryClient.invalidateQueries({queryKey:["campanhas-historico"]});
+                              toast.success("Retomada iniciada. Acompanhe o histórico.");
+                              return;
+                            }
                             // Busca os contatos ainda pendentes desta campanha
                             const { data: pendentes } = await supabase
                               .from("campanhas_whatsapp_envios")
