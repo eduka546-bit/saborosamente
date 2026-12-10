@@ -58,6 +58,44 @@ describe("resumos de marmitas com códigos TD sem parênteses e blocos por grama
     ]);
   });
 
+  it("aceita lista de sabores sem prefixo TD nem quantidade", () => {
+    const r = interpretarResumoWhatsapp("200g - 1-2-3-5-7-8-9");
+    expect(r.avisos).toEqual([]);
+    expect(r.itensDetalhados.map(i => [i.codigo, i.peso, i.quantidade, i.precoUnitario])).toEqual(
+      [1,2,3,5,7,8,9].map(n => ["TD"+String(n).padStart(2,"0"), "200g", 1, null]),
+    );
+  });
+
+  it("multiplica todos os sabores pela quantidade antes da gramatura, com g opcional", () => {
+    const r = interpretarResumoWhatsapp("2x 200g - 1-2-3-5-7-8-9\n3x 300 - 1-2-4\n400g - 28");
+    expect(r.avisos).toEqual([]);
+    expect(r.itensDetalhados.map(i => [i.codigo, i.peso, i.quantidade])).toEqual([
+      ...[1,2,3,5,7,8,9].map(n => ["TD"+String(n).padStart(2,"0"),"200g",2]),
+      ...[1,2,4].map(n => ["TD"+String(n).padStart(2,"0"),"300g",3]),
+      ["TD28","400g",1],
+    ]);
+    expect(r.itensDetalhados.reduce((n,i)=>n+i.quantidade,0)).toBe(24);
+    expect(r.precoUnitario).toBeNull();
+    expect(r.totalPedido).toBeNull();
+  });
+
+  it("soma sabores repetidos e combina com seções de gramatura anteriores", () => {
+    const r = interpretarResumoWhatsapp("2x200g - 1-1-2\n200g - 1\n300g:\n2xTD 01-02\n3× 400 - 9");
+    expect(r.avisos).toEqual([]);
+    expect(r.itensDetalhados.map(i => [i.codigo,i.peso,i.quantidade])).toEqual([
+      ["TD01","200g",5],["TD02","200g",2],
+      ["TD01","300g",2],["TD02","300g",2],["TD09","400g",3],
+    ]);
+  });
+
+  it("não aceita multiplicador zero nem sabor zero", () => {
+    for (const texto of ["0x 200g - 1-2", "2x 300 - 0-1"]) {
+      const r = interpretarResumoWhatsapp(texto);
+      expect(r.itensDetalhados).toEqual([]);
+      expect(r.avisos.length).toBeGreaterThan(0);
+    }
+  });
+
   it("não confunde quantidades de uma lista sem parênteses com números de preços", () => {
     expect(lerCodigos("2xTD 2-4-10-18-25 + 4xTD 2-4-6-8")).toEqual([
       ...[2,4,10,18,25].map(n=>({codigo:"TD"+String(n).padStart(2,"0"),quantidade:2})),
