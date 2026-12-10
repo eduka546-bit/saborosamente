@@ -53,6 +53,13 @@ function CustosMargensPage() {
   const [productFilter, setProductFilter] = useState("todos");
   const [productSort, setProductSort] = useState("nome");
   const [volume, setVolume] = useState(3000);
+  const [extraRate, setExtraRate] = useState("");
+  const [extraFixed, setExtraFixed] = useState("");
+  const extraRateValue = Number(extraRate.replace(",", "."));
+  const extraFixedValue = Number(extraFixed.replace(",", "."));
+  const extrasValid = extraRate.trim() !== "" && extraFixed.trim() !== "" &&
+    Number.isFinite(extraRateValue) && extraRateValue >= 0 && extraRateValue <= 100 &&
+    Number.isFinite(extraFixedValue) && extraFixedValue >= 0;
   const [edicoesDespesas, setEdicoesDespesas] = useState<Record<string, any>>({});
   const [edicoesMix, setEdicoesMix] = useState<Record<string, any>>({});
   const [margemSegurancaGeralEditada, setMargemSegurancaGeralEditada] = useState<string | null>(null);
@@ -756,6 +763,42 @@ function CustosMargensPage() {
                 </div>
               ))}
             </div>
+          </section>
+
+          <section className="rounded-2xl border bg-white p-5 shadow-sm">
+            <h2 className="text-xl font-black text-gray-900">DRE gerencial projetada</h2>
+            <p className="mt-1 text-sm text-gray-500">Comparação mensal dos cenários do simulador acima. Não é uma DRE contábil nem apuração de resultados realizados.</p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 print-hide">
+              <label className="text-sm font-semibold">Deduções adicionais sobre receita (%)
+                <input className={input + " mt-1"} type="number" min="0" max="100" step="0.1" value={extraRate} onChange={e => setExtraRate(e.target.value)} placeholder="Informe a taxa ou 0" />
+              </label>
+              <label className="text-sm font-semibold">Outras despesas mensais (R$)
+                <input className={input + " mt-1"} type="number" min="0" step="0.01" value={extraFixed} onChange={e => setExtraFixed(e.target.value)} placeholder="Informe o valor ou 0" />
+              </label>
+            </div>
+            <p className="mt-2 text-xs text-gray-500">Inclua somente impostos, taxas e despesas ainda não contabilizados no cenário original. Campos locais de simulação, não gravados no banco. Informe zero se não houver valores adicionais.</p>
+            {isLoading || error || !data || !mixAtual.length || !Number.isFinite(somaMix) || somaMix <= 0 || volumeSeguro <= 0 ||
+              faixas.some(f => f.quantidade > 0 && (![f.custoReal, f.custoIdeal, f.vendaReal, f.vendaIdeal].every(v => Number.isFinite(v) && v > 0))) ? (
+              <p role="status" className="mt-4 text-sm text-amber-800">Dados insuficientes para demonstrar o resultado projetado. Confira mix, preços, custos e volume.</p>
+            ) : (
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead><tr className="border-b"><th className="p-3">Descrição</th><th className="p-3 text-right">Cenário atual</th><th className="p-3 text-right">Cenário ideal</th></tr></thead>
+                  <tbody>
+                    {[
+                      { label: "Receita estimada", a: atual.receita, b: ideal.receita },
+                      { label: "(-) Custos variáveis técnicos", a: -atual.custoVariavel, b: -ideal.custoVariavel },
+                      { label: "(=) Contribuição antes de deduções adicionais", a: atual.contribuicao, b: ideal.contribuicao },
+                      { label: "(-) Despesas fixas cadastradas", a: -atual.fixo, b: -ideal.fixo },
+                      { label: "(-) Deduções adicionais sobre receita", a: extrasValid ? -atual.receita * extraRateValue / 100 : null, b: extrasValid ? -ideal.receita * extraRateValue / 100 : null },
+                      { label: "(-) Outras despesas", a: extrasValid ? -extraFixedValue : null, b: extrasValid ? -extraFixedValue : null },
+                      { label: "(=) Resultado operacional projetado", a: extrasValid ? atual.resultado - atual.receita * extraRateValue / 100 - extraFixedValue : null, b: extrasValid ? ideal.resultado - ideal.receita * extraRateValue / 100 - extraFixedValue : null },
+                    ].map(row => <tr key={row.label} className="border-b"><td className="p-3 font-medium">{row.label}</td><td className="p-3 text-right tabular-nums">{row.a === null ? "—" : brl(row.a)}</td><td className="p-3 text-right tabular-nums">{row.b === null ? "—" : brl(row.b)}</td></tr>)}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="mt-3 text-xs text-amber-800">Estimativa baseada nos custos e preços atuais e no mix escolhido. Custos individuais incompletos podem distorcer as médias; confira as fichas antes de tomar decisões. Não inclui despesas não informadas nem substitui a conciliação financeira.</p>
           </section>
 
           <section className="rounded-2xl border bg-white p-5 shadow-sm">
