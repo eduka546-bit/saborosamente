@@ -91,7 +91,7 @@ export function WhatsAppReports({ conversas, estados, etiquetas, dark }: {
         if (error) throw error;
         return count ?? 0;
       };
-      const [enviadas, entregues, lidas, falhas] = await Promise.all(["sent", "delivered", "read", "failed"].map(contagem));
+      const [enviadas, entregues, lidas, falhas] = await Promise.all(["enviado", "entregue", "lido", "falhou"].map(contagem));
       return { enviadas, entregues, lidas, falhas };
     },
   });
