@@ -266,12 +266,13 @@ async function prepararAvisos(contatos:string[],cidades:string[]) {
   const elegiveis:{telefone:string;nome:string;cidade:string;modelo:string}[]=[];
   for(let i=0;i<bases.length;i+=100) {
     const lote=bases.slice(i,i+100);
-    const [{data:inscritos,error:e1},{data:bloqueados,error:e2}]=await Promise.all([
+    const [{data:inscritos,error:e1},{data:bloqueados,error:e2},{data:reservas,error:e3}]=await Promise.all([
       supabase.from("whatsapp_avisos_entrega_numeros").select("numero_base,cidade,nome,ativo").in("numero_base",lote).eq("ativo",true),
-      supabase.from("whatsapp_marketing_optout").select("numero_base").in("numero_base",lote)
+      supabase.from("whatsapp_marketing_optout").select("numero_base").in("numero_base",lote),
+      supabase.from("whatsapp_avisos_entrega_reservas").select("numero_base").in("numero_base",lote).eq("data_entrega",amanha.data)
     ]);
-    if(e1||e2) throw Error("Não foi possível validar as preferências dos destinatários.");
-    const bloqueio=new Set((bloqueados||[]).map(x=>x.numero_base));
+    if(e1||e2||e3) throw Error("Não foi possível validar as preferências dos destinatários.");
+    const bloqueio=new Set([...(bloqueados||[]),...(reservas||[])].map(x=>x.numero_base));
     for(const item of inscritos||[]) if(!bloqueio.has(item.numero_base)&&selecionadas.includes(item.cidade)){
       const nome=primeiroNome(item.nome);
       elegiveis.push({telefone:"55"+item.numero_base,nome,cidade:item.cidade,modelo:nome?MODELO_NOME:MODELO_NEUTRO});
@@ -338,6 +339,12 @@ async function processar(payload: Payload): Promise<void> {
       }
       const nome=primeiroNome(preferencia.nome);
       modeloIndividual={name:nome?MODELO_NOME:MODELO_NEUTRO,language:"pt_BR",variaveis:nome?[nome,preferencia.cidade]:[preferencia.cidade]};
+      const {error:reservaErro}=await supabase.from("whatsapp_avisos_entrega_reservas").insert({numero_base:numeroBase,data_entrega:config?.data_entrega,envio_id:envios[i].id});
+      if(reservaErro) {
+        if(reservaErro.code!=="23505") throw Error("Falha ao reservar aviso único.");
+        await supabase.from("campanhas_whatsapp_envios").update({status:"bloqueado",erro_mensagem:"Já existe uma tentativa de aviso para esta data."}).eq("id",envios[i].id).eq("status","pendente");
+        continue;
+      }
       await supabase.from("campanhas_whatsapp_envios").update({modelo_utilidade:modeloIndividual.name}).eq("id",envios[i].id);
     }
     const resultado = await enviar(String(envios[i].telefone), mensagem, aviso?null:imagem_url, aviso?null:video_url, modeloIndividual, aviso?null:media_id);
