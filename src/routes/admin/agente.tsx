@@ -1977,6 +1977,7 @@ function ChatView({ conversa, dark, onBack, onToggleModo, iaAtiva, business }: a
       )}
       {!somenteCampanha && (
         <div className="shrink-0 px-4 pt-2 flex flex-wrap items-center gap-2 justify-end">
+          <button type="button" disabled={responsavelOutro} onClick={() => business.atualizar.mutate({ id: conversa.id, mudancas: { resolvida_em: estado.resolvida_em && Date.parse(estado.resolvida_em) >= Date.parse(conversa.ultima_msg || "1970-01-01") ? null : new Date().toISOString() } })} className={`flex gap-1 items-center rounded-lg px-2 py-1.5 text-xs font-semibold ${t.text} hover:bg-black/10 disabled:opacity-50`}><CheckCheck size={15}/> {estado.resolvida_em && Date.parse(estado.resolvida_em) >= Date.parse(conversa.ultima_msg || "1970-01-01") ? "Reabrir" : "Finalizar atendimento"}</button>
           <button onClick={() => setSalesDialog({mode: "catalog"})} className={`flex gap-1 items-center rounded-lg px-2 py-1.5 text-xs font-semibold ${t.text} hover:bg-black/10`}><Store size={15}/> Catálogo</button>
           <WhatsAppHistoricoImport key={conversa.id} conversaId={conversa.id}
             contato={conversa.nome || "Contato"} telefone={String(conversa.telefone || "")} dark={dark}/>
@@ -2359,7 +2360,7 @@ function AdminAgentePage() {
   const [activeId, setActiveIdState] = useState<string | null>(()=>lerEstadoWhatsApp("sm:wa:active",null));
   const setActiveId = (id: string | null) => { salvarEstadoWhatsApp("sm:wa:active",id);setActiveIdState(id); };
   const [showConfig, setShowConfig] = useState(false);
-  const [filterModo, setFilterModo] = useState<"todos" | "pendentes" | "respondidas" | "ia" | "humano" | "campanhas" | "nao_lidas" | "arquivadas">("todos");
+  const [filterModo, setFilterModo] = useState<"todos" | "pendentes" | "respondidas" | "ia" | "humano" | "campanhas" | "nao_lidas" | "arquivadas" | "finalizadas" | "vencendo" | "lembretes" | "prepedidos">("todos");
   const [etiquetaFiltro, setEtiquetaFiltro] = useState("");
   const [cidadeFiltro, setCidadeFiltro] = useState("todas");
   const [showNovaConversa, setShowNovaConversa] = useState(false);
@@ -2571,8 +2572,12 @@ function AdminAgentePage() {
     return msgs.length > 0 && msgs.every((m: any) => Boolean(m?.campaign_id) || m?.role === "system");
   };
   const conversasAtendimento = (conversas as any[]).filter((c) => !conversaSomenteMarketing(c));
+  const finalizada = (c: any) => { const fim = Date.parse(business.mapa.get(c.id)?.resolvida_em || ""); const ultima = Date.parse(c.ultima_msg || ""); return Number.isFinite(fim) && (!Number.isFinite(ultima) || ultima <= fim); };
+  const vencendo = (c: any) => { const msgs = Array.isArray(c.mensagens) ? c.mensagens : []; const ts = Math.max(0, ...msgs.filter((m: any) => m?.role === "user").map((m: any) => Date.parse(String(m.timestamp || ""))).filter(Number.isFinite)); const restante = ts + 86400000 - relogioFila; return ts > 0 && restante > 0 && restante <= 3600000; };
+  const lembretePendente = (c: any) => Boolean(business.mapa.get(c.id)?.lembrete_em);
+  const temPrepedido = (c: any) => !!c.pedido_em_andamento && typeof c.pedido_em_andamento === "object" && Object.keys(c.pedido_em_andamento).length > 0;
   const humanasCount = conversasAtendimento.filter((c) => (!config?.ativo || c.modo === "humano") && temMensagemDoCliente(c)).length;
-  const pendentesCount = (conversas as any[]).filter(precisaResponder).length;
+  const pendentesCount = conversasAtendimento.filter(c => !business.mapa.get(c.id)?.arquivada && !finalizada(c) && precisaResponder(c)).length;
   const respondidasCount = (conversas as any[]).filter(foiRespondida).length;
   const naoLida = (c: any) => {
     const estado = business.mapa.get(c.id);
@@ -2632,7 +2637,11 @@ function AdminAgentePage() {
     const matchModo = (filterModo === "arquivadas" ? !!estado?.arquivada : !estado?.arquivada) &&
       (filterModo === "todos" || filterModo === "campanhas" || filterModo === "arquivadas" ||
       (filterModo === "nao_lidas" ? naoLida(c) :
-       filterModo === "pendentes" ? precisaResponder(c) :
+       filterModo === "finalizadas" ? finalizada(c) :
+       filterModo === "vencendo" ? !finalizada(c) && vencendo(c) :
+       filterModo === "lembretes" ? lembretePendente(c) :
+       filterModo === "prepedidos" ? temPrepedido(c) :
+       filterModo === "pendentes" ? !finalizada(c) && precisaResponder(c) :
        filterModo === "respondidas" ? foiRespondida(c) :
        filterModo === "humano" ? (!config?.ativo || c.modo === "humano") && temMensagemDoCliente(c) :
        c.modo === filterModo));
@@ -2802,7 +2811,7 @@ function AdminAgentePage() {
 
         {/* Filtros */}
         <div className="flex gap-1.5 px-3 py-1.5 shrink-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {(["todos", "nao_lidas", "pendentes", "respondidas", "humano", "ia", "campanhas", "arquivadas"] as const).map((f) => (
+          {(["todos", "nao_lidas", "pendentes", "respondidas", "vencendo", "prepedidos", "lembretes", "finalizadas", "humano", "ia", "campanhas", "arquivadas"] as const).map((f) => (
             <button
               key={f}
               onClick={() => setFilterModo(f)}
@@ -2816,7 +2825,7 @@ function AdminAgentePage() {
                     : "bg-white border-[#e9edef] text-[#667781] hover:bg-[#f5f6f6]"
               }`}
             >
-              {f === "nao_lidas"
+              {f === "finalizadas" ? "Finalizadas" : f === "vencendo" ? "Vencendo em 1h" : f === "prepedidos" ? "Pré-pedidos" : f === "lembretes" ? "Lembretes" : f === "nao_lidas"
                 ? "Não lidas (" + naoLidasCount + ")"
                 : f === "arquivadas"
                   ? "Arquivadas (" + arquivadasCount + ")"
@@ -2872,7 +2881,7 @@ function AdminAgentePage() {
               const isHumano = !config?.ativo || c.modo === "humano";
               const isCampanha = c.somenteCampanha === true;
               const lastMsg = c.mensagens?.at(-1);
-              const pendente = !isCampanha && precisaResponder(c);
+              const pendente = !isCampanha && !finalizada(c) && precisaResponder(c);
               const uteisFila = (Array.isArray(c.mensagens) ? c.mensagens : []).filter((m: any) => m?.role === "user" || m?.role === "assistant");
               const ultimoClienteFila = [...uteisFila].reverse().find((m: any) => m.role === "user");
               const timestampFila = Date.parse(String(ultimoClienteFila?.timestamp ?? ""));
@@ -2930,6 +2939,8 @@ function AdminAgentePage() {
                       ) : null}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1">
+                      {!isCampanha && finalizada(c) && <span className="text-[10px] font-semibold text-[#00a884]">Finalizada</span>}
+                      {!isCampanha && lembretePendente(c) && <span className="text-[10px] font-semibold text-amber-600">Lembrete</span>}
                       {pendente && esperaFila !== null && <span className="text-[10px] font-semibold text-orange-500">Espera: {esperaFila >= 60 ? Math.floor(esperaFila / 60) + "h " + esperaFila % 60 + "min" : esperaFila + "min"}</span>}
                       {!isCampanha && janelaFila !== null && janelaFila > 0 && janelaFila <= 3600000 && <span className="rounded bg-orange-500/15 px-1 text-[10px] font-semibold text-orange-500">Janela: {Math.ceil(janelaFila / 60000)}min</span>}
                       {pendente && janelaFila !== null && janelaFila <= 0 && <span className="text-[10px] text-amber-600">Janela encerrada</span>}
