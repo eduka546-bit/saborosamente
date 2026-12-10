@@ -7,7 +7,7 @@ import { createModel } from "../../../src/lib/whatsapp-ia-v2/model.ts";
 // order creation, persistence, or automatic deployment.
 const cors = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -24,15 +24,13 @@ function validTurn(x: any): x is Turn {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   if (req.method !== "POST") return json({ error: "Método não permitido." }, 405);
-  if (Deno.env.get("WHATSAPP_IA_V2_SIMULATOR_ENABLED") !== "true")
-    return json({ error: "Simulador V2 desativado." }, 503);
   try {
     const token = req.headers.get("Authorization")?.match(/^Bearer (.+)$/i)?.[1];
     if (!token) return json({ error: "Sessão necessária." }, 401);
     const url = Deno.env.get("SUPABASE_URL");
     const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     const modelKey = Deno.env.get("OPENAI_API_KEY");
-    if (!url || !key || !modelKey) return json({ error: "Simulador não configurado." }, 503);
+    if (!url || !key) return json({ error: "Simulador não configurado." }, 503);
     const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data: auth, error: authError } = await db.auth.getUser(token);
     if (authError || !auth.user) return json({ error: "Sessão inválida." }, 401);
@@ -44,6 +42,22 @@ Deno.serve(async (req) => {
     if (raw.length > 64_000) return json({ error: "Entrada muito grande." }, 413);
     let body: any;
     try { body = JSON.parse(raw); } catch { return json({ error: "JSON inválido." }, 400); }
+    // Administrative diagnostics never calls the model or exposes raw records.
+    if (body?.mode === "diagnostics") {
+      try {
+        const facts = await loadV2Facts(db);
+        return json({ simulation: true, sent: false, createdOrder: false, diagnostics: {
+          catalogReady: true, availableVariants: facts.products.length,
+          priceSource: facts.business.origemTabelaPrecos, modelConfigured: Boolean(modelKey?.trim()),
+          simulatorEnabled: Deno.env.get("WHATSAPP_IA_V2_SIMULATOR_ENABLED") !== "false",
+        } });
+      } catch { return json({ error: "Não foi possível validar o catálogo atual." }, 503); }
+    }
+    // Admin-only laboratory; explicit false is the emergency kill switch.
+    // This flag is unrelated to the global agent and live pilot.
+    if (Deno.env.get("WHATSAPP_IA_V2_SIMULATOR_ENABLED") === "false")
+      return json({ error: "Simulador V2 desativado." }, 503);
+    if (!modelKey?.trim()) return json({ error: "Modelo não configurado." }, 503);
     if (body?.syntheticOnly !== true || !Array.isArray(body.messages) ||
         body.messages.length < 1 || body.messages.length > 10 || !body.messages.every(validMessage) ||
         !Array.isArray(body.history) || body.history.length > 30 || !body.history.every(validTurn))
