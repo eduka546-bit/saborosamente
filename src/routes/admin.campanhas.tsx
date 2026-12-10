@@ -315,6 +315,40 @@ function AdminCampaignPage() {
   // Estado para templates
   const [templateSelecionado, setTemplateSelecionado] = useState<any>(draftInicial.current.templateSelecionado);
   const [categoriaCampanha, setCategoriaCampanha] = useState<"MARKETING" | "UTILITY">(draftInicial.current.templateSelecionado?.category === "UTILITY" ? "UTILITY" : "MARKETING");
+  const [cidadesRotaAviso,setCidadesRotaAviso] = useState<string[]>([]);
+  const [previsaoValidada,setPrevisaoValidada] = useState<any>(null);
+  const [validandoAvisos,setValidandoAvisos] = useState(false);
+  const [rotaConfirmada,setRotaConfirmada] = useState(false);
+  const chavePrevisao = JSON.stringify([contatosEditaveis,cidadesRotaAviso]);
+  const cidadesRotaOpcoes = ["São Bento do Sul","Corupá","Rio Negrinho","Campo Alegre","Piên","Mafra","Rio Negro"];
+  const consultarAvisos = async () => {
+    if(validandoAvisos) return;
+    setValidandoAvisos(true); setRotaConfirmada(false); setPrevisaoValidada(null);
+    try {
+      const {data,error} = await supabase.functions.invoke("whatsapp-campanha-enviar",{body:{action:"prever_avisos",contatos:contatosEditaveis.filter(t=>t.trim()),cidades:cidadesRotaAviso}});
+      if(error || !data?.success) {
+        const detalhe = error?.context instanceof Response ? await error.context.json().catch(()=>null) : null;
+        throw Error(detalhe?.error || data?.error || error?.message || "Falha ao validar avisos.");
+      }
+      setPrevisaoValidada({...data,chave:chavePrevisao});
+    } catch(e:any){toast.error(e.message);} finally{setValidandoAvisos(false);}
+  };
+  const enviarAvisosValidados = async () => {
+    if(validandoAvisos || !rotaConfirmada || previsaoValidada?.chave!==chavePrevisao || !previsaoValidada?.elegiveis?.length) return;
+    if(!window.confirm("Confirma o envio dos avisos solicitados para "+previsaoValidada.elegiveis.length+" destinatários?")) return;
+    setValidandoAvisos(true);
+    try {
+      const {data,error}=await supabase.functions.invoke("whatsapp-campanha-enviar",{body:{action:"enviar_avisos",contatos:contatosEditaveis.filter(t=>t.trim()),cidades:cidadesRotaAviso,nome_campanha:nomesCampanha,confirmar_rota:true}});
+      if(error || !data?.success) {
+        const detalhe = error?.context instanceof Response ? await error.context.json().catch(()=>null) : null;
+        throw Error(detalhe?.error || data?.error || error?.message || "Falha ao iniciar campanha.");
+      }
+      toast.success("Campanha de avisos iniciada: "+data.total+" destinatários.");
+      setPrevisaoValidada(null);setRotaConfirmada(false);setContatosEditaveis([]);
+      queryClient.invalidateQueries({queryKey:["campanhas-historico"]});
+      setTabAtivo("historico");
+    } catch(e:any){toast.error(e.message);} finally{setValidandoAvisos(false);}
+  };
   const [templateVariaveis, setTemplateVariaveis] = useState<string[]>(draftInicial.current.templateVariaveis);
   const dadosPorTelefoneAviso = new Map<string, DadosAviso[]>();
   for (const contato of [...clientesDinamicos, ...dadosAvisosListas]) {
@@ -1404,7 +1438,7 @@ function AdminCampaignPage() {
                       </button>
                     ))}
                   </div>
-                  {categoriaCampanha === "UTILITY" && <p className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">Modo de teste e estimativa. O envio coletivo fica bloqueado até existir validação por destinatário da solicitação ou transação específica. Aprovação do modelo não substitui essa validação.</p>}
+                  {categoriaCampanha === "UTILITY" && <p className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">Avisos de entrega usam os dois modelos automaticamente. Selecione contatos e cidades e valide as solicitações antes de enviar. Aprovação do modelo não substitui a autorização específica.</p>}
                   {/* Dropdown de templates */}
                   {templates.length > 0 && (
                     <select
@@ -1606,7 +1640,7 @@ function AdminCampaignPage() {
                 ))}
               </div>
               <button type="button" disabled={!listasMultiplas.length || carregandoMultiplas} onClick={() => void carregarMultiplas()} className="w-full rounded-lg bg-green-700 text-white py-2 text-sm font-semibold disabled:opacity-50">{carregandoMultiplas ? "Carregando..." : "Carregar " + listasMultiplas.length + " listas selecionadas"}</button>
-              <p className="text-xs text-gray-500">Substitui os destinatários atuais pela união das listas selecionadas. Para Utilidade, a seleção serve apenas para simulação até a validação individual dos avisos.</p>
+              <p className="text-xs text-gray-500">Substitui os destinatários atuais pela união das listas selecionadas. Para Utilidade, somente os destinatários com solicitação específica registrada serão elegíveis.</p>
             </div>
             {/* Info Box - Lista Carregada */}
             {listaCarregada && (
@@ -1831,13 +1865,27 @@ function AdminCampaignPage() {
               </div>
               <p className="text-xs text-gray-500">Para listas salvas, carregue pelo seletor múltiplo para recuperar os nomes. Nomes conflitantes usam a versão neutra; cidades ausentes ou conflitantes ficam para revisão.</p>
             </div>}
+            {categoriaCampanha === "UTILITY" && <div className="rounded-xl border border-green-200 p-4 space-y-3">
+              <h3 className="font-bold text-sm">Validar e enviar avisos de entrega</h3>
+              <p className="text-xs text-gray-600">Selecione as cidades que terão entregas amanhã. A fila será montada apenas com números inscritos, sem descadastro, usando a cidade e o nome registrados na solicitação. A agenda semanal será conferida pelo servidor.</p>
+              <div className="grid gap-2 sm:grid-cols-2">{cidadesRotaOpcoes.map(c=> <label key={c} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cidadesRotaAviso.includes(c)} disabled={validandoAvisos} onChange={e=>{setRotaConfirmada(false);setCidadesRotaAviso(old=>e.target.checked?[...old,c]:old.filter(x=>x!==c));}}/>{c}</label>)}</div>
+              <Button type="button" variant="outline" disabled={validandoAvisos||!cidadesRotaAviso.length||!contatosEditaveis.length||contatosEditaveis.length>LIMITE_CAMPANHA} onClick={()=>void consultarAvisos()}>{validandoAvisos?"Consultando...":"Validar destinatários e modelos na Meta"}</Button>
+              {previsaoValidada?.chave===chavePrevisao && <div className="space-y-3">
+                <p className="text-sm font-bold">{previsaoValidada.elegiveis.length} elegíveis · {previsaoValidada.excluidos} excluídos</p>
+                <p className="text-xs">Entrega: {previsaoValidada.data_entrega} · {previsaoValidada.cidades.join(", ")||"Nenhuma cidade na rota"}</p>
+                <p className="text-sm">Custo estimado dos elegíveis: {custoCategoria(previsaoValidada.elegiveis.length,"UTILITY")}</p>
+                <div className="max-h-48 overflow-y-auto text-xs divide-y">{previsaoValidada.elegiveis.slice(0,100).map((c:any)=><p className="py-1" key={c.telefone}>•••• {c.telefone.slice(-4)} · {c.nome||"Sem nome"} · {c.cidade} · {c.modelo}</p>)}</div>
+                {!previsaoValidada.elegiveis.length && <p className="rounded-lg bg-amber-50 p-2 text-xs">Nenhuma solicitação específica elegível registrada. Os contatos podem solicitar pelo WhatsApp escrevendo QUERO AVISOS DE ENTREGA EM seguido da cidade. Autorizações anteriores precisam ser documentadas antes de serem aproveitadas.</p>}
+                <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={rotaConfirmada} disabled={!previsaoValidada.elegiveis.length||validandoAvisos||previsaoValidada.cidades.length!==cidadesRotaAviso.length} onChange={e=>setRotaConfirmada(e.target.checked)}/>Confirmo que haverá entrega amanhã nas cidades selecionadas.</label>
+                <Button type="button" disabled={validandoAvisos||!rotaConfirmada||!previsaoValidada.elegiveis.length} onClick={()=>void enviarAvisosValidados()}>Enviar {previsaoValidada.elegiveis.length} avisos validados</Button>
+              </div>}
+            </div>}
             {/* Botão de Enviar */}
-            <div className="space-y-3 pt-4">
+            {categoriaCampanha === "MARKETING" && <div className="space-y-3 pt-4">
               <Button
                 onClick={() => handleEnviar(contatosEditaveis.filter((t) => t.trim()))}
                 disabled={
                   enviando ||
-                  categoriaCampanha === "UTILITY" ||
                   restaurandoMidia ||
                   contatosEditaveis.filter((t) => t.trim()).length === 0 ||
                   !mensagem.trim()
@@ -1856,7 +1904,7 @@ function AdminCampaignPage() {
                   </>
                 )}
               </Button>
-            </div>
+            </div>}
           </div>
 
           {/* Preview Lateral */}
