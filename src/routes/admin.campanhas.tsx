@@ -330,7 +330,7 @@ function AdminCampaignPage() {
     const nomes = [...new Set(dados.map(d => primeiroNomeAviso(d.nome)).filter(Boolean))];
     const nome = nomes.length === 1 ? nomes[0] : "";
     const cidade = cidades.length === 1 ? cidades[0] : "";
-    return { telefone, nome, cidade, motivo: cidades.length > 1 ? "Cidade conflitante" : !cidade ? "Sem cidade confirmada" : "", modelo: nome ? "aviso_entrega_programada" : "aviso_entrega_sem_nome" };
+    return { telefone, nome, cidade, motivo: cidades.length > 1 ? "Cidade conflitante" : !cidade ? "Sem cidade confirmada" : "", modelo: nome ? "utilidade_entrega" : "utilidade_sem_nome_entrega" };
   });
   const [usarTemplate, setUsarTemplate] = useState(draftInicial.current.usarTemplate);
   const [novoTemplate, setNovoTemplate] = useState({
@@ -1817,7 +1817,7 @@ function AdminCampaignPage() {
                 <div className="rounded-lg bg-amber-50 p-2">Revisar cidade<strong className="block text-lg">{previaAvisos.filter(c => !c.cidade).length}</strong></div>
               </div>
               <div className="space-y-1 text-xs text-gray-600">
-                {["aviso_entrega_programada", "aviso_entrega_sem_nome"].map(nome => {
+                {["utilidade_entrega", "utilidade_sem_nome_entrega"].map(nome => {
                   const modelo = templates.find((t: any) => t.name === nome && t.language === "pt_BR");
                   return <p key={nome}><strong>{nome}</strong> · {modelo?.status === "APPROVED" && modelo?.category === "UTILITY" ? "Aprovado como Utilidade" : modelo ? modelo.status + " / " + modelo.category : "Não localizado — atualize os templates"}</p>;
                 })}
