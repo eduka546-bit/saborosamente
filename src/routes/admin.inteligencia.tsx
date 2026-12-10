@@ -58,6 +58,36 @@ function InteligenciaPage() {
   const linked = channelRows.reduce((sum, [, s]) => sum + s.linked, 0);
   const brl = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
+  const projectionQuery = useQuery({
+    queryKey: ["intel-projecao-mensal"],
+    queryFn: async () => {
+      // São Paulo: UTC-03:00; use somente dias completos para não subestimar o ritmo.
+      const localNow = new Date(Date.now() - 3 * 3600000);
+      const year = localNow.getUTCFullYear();
+      const month = localNow.getUTCMonth();
+      const elapsed = localNow.getUTCDate() - 1;
+      const monthDays = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+      const start = new Date(Date.UTC(year, month, 1, 3)).toISOString();
+      const end = new Date(Date.UTC(year, month, elapsed + 1, 3)).toISOString();
+      const rows = new Map<string, { id: string; valor_total: number | null; total: number | null }>();
+      for (let offset = 0; ; offset += 500) {
+        const { data, error } = await supabase.from("pedidos").select("id,valor_total,total")
+          .eq("status", "entregue").gte("created_at", start).lt("created_at", end)
+          .order("id").range(offset, offset + 499);
+        if (error) throw error;
+        for (const row of data ?? []) rows.set(row.id, row);
+        if (!data || data.length < 500) break;
+      }
+      const values = [...rows.values()].map(row => row.valor_total ?? row.total);
+      const valid = values.every(v => v != null && Number.isFinite(Number(v)) && Number(v) >= 0);
+      const amount = values.reduce<number>((sum,v) => sum + Number(v ?? 0), 0);
+      return { elapsed, monthDays, amount, valid, orders: rows.size };
+    },
+    staleTime: 60000,
+  });
+  const forecast = projectionQuery.data;
+  const forecastReady = projectionQuery.isSuccess && !projectionQuery.isError && forecast && forecast.valid && forecast.elapsed >= 7 && forecast.orders > 0;
+
   const expensesQuery = useQuery({
     queryKey: ["intel-despesas-planejadas"],
     queryFn: async () => {
@@ -194,6 +224,7 @@ function InteligenciaPage() {
     { label: "Clientes", query: segmentosQuery },
     { label: "Pedidos por canal", query: channelQuery },
     { label: "Despesas planejadas", query: expensesQuery },
+    { label: "Projeção mensal", query: projectionQuery },
     { label: "Reposição", query: reposicaoQuery },
     { label: "Teste A/B", query: abQuery },
   ];
@@ -413,6 +444,17 @@ function InteligenciaPage() {
           {!channelRows.length && <p className="mt-3 text-sm">Nenhum pedido entregue no período.</p>}
           <p className="mt-3 text-xs text-[#62766b]">Cada ID de pedido é contado uma vez. Duplicidades entre registros de canais diferentes ainda não foram conciliadas. Sem vínculo significa pedido, não cliente único.</p>
         </> : <p role="status" className="mt-3 text-sm">Dados indisponíveis ou em carregamento.</p>}
+      </section>
+
+      <section className="rounded-2xl border bg-white p-5">
+        <h2 className="text-lg font-black text-[#173a2d]">Projeção de fechamento do mês</h2>
+        <p className="text-sm text-[#62766b]">Ritmo dos pedidos entregues, pela data de criação, desde o início do mês até ontem (horário de Brasília).</p>
+        {projectionQuery.isSuccess && !projectionQuery.isError && forecast?.valid ? <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <article className="rounded-xl border p-4"><p className="text-xs font-bold">Valor registrado até ontem</p><p className="text-2xl font-black text-primary">{brl(forecast.amount)}</p><p className="text-xs">{forecast.orders} pedidos • {forecast.elapsed} dias completos</p></article>
+          <article className="rounded-xl border p-4"><p className="text-xs font-bold">Média diária</p><p className="text-2xl font-black text-primary">{forecast.elapsed > 0 ? brl(forecast.amount/forecast.elapsed) : "—"}</p></article>
+          <article className="rounded-xl border p-4"><p className="text-xs font-bold">Projeção linear do mês</p><p className="text-2xl font-black text-primary">{forecastReady ? brl(forecast.amount/forecast.elapsed*forecast.monthDays) : "—"}</p><p className="text-xs">{forecastReady ? forecast.monthDays + " dias corridos" : "Histórico insuficiente (mínimo 7 dias completos e 1 pedido)"}</p></article>
+        </div> : <p role="status" className="mt-3 text-sm">Dados incompletos, indisponíveis ou em carregamento.</p>}
+        <p className="mt-3 text-xs text-[#62766b]">Estimativa linear, não promessa de faturamento. Não corrige feriados, sazonalidade, pedidos não registrados, duplicidades entre canais ou vendas ainda não entregues. Não representa caixa nem lucro.</p>
       </section>
 
       <section className="rounded-2xl border bg-white p-5">
