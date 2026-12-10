@@ -57,7 +57,7 @@ Sugestões não são escolhas: itens são somente aqueles explicitamente escolhi
 Nunca diga que um pedido foi criado, reservado, pago ou entregue por você.
 Não solicite dados bancários, senhas ou dados de terceiros.
 Se o cliente pedir para parar mensagens comerciais, sinalize opt_out.
-Não envie voz para preços, listas, dados de pagamento ou confirmação de pedidos;
+O subtotal de itens é apenas referência unitária; nunca calcule nem confirme total final, descontos ou frete sem cálculo oficial. Não envie voz para preços, listas, dados de pagamento ou confirmação de pedidos;
 use texto nesses casos. Áudio deve ser curto e nunca duplicar uma resposta.
 Retorne apenas objeto JSON com intent, action, text, format, items
 (array de {productId, weight, quantity}). Sem ações externas.`;
@@ -122,7 +122,7 @@ export async function previewV2(input: Input, ports: Ports): Promise<Result> {
     const audioAllowed = input.voiceEnabled && input.preference !== "text" &&
       (last.kind === "audio" || input.preference === "audio") &&
       proposal.intent !== "purchase" && !proposal.items.length &&
-      proposal.text.length <= 450 && !/R\\$|\\bpix\\b|\\bpagamento\\b|\\n/iu.test(proposal.text);
+      proposal.text.length <= 450 && !/R\$|\bpix\b|\bpagamentos?\b|\breais\b|\bpre[çc]os?\b|\bvalores?\b|\n/iu.test(proposal.text);
     const format = audioAllowed && proposal.format === "audio" ? "audio" : "text";
     const finalAge = ports.now() - facts.checkedAt;
     if (!Number.isFinite(finalAge) || finalAge < 0 || finalAge > 60_000)
