@@ -1,4 +1,4 @@
-import { Outlet, createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Outlet, createFileRoute, useNavigate, useLocation } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
@@ -19,6 +19,8 @@ type AdminAccess = "admin" | "custos" | null;
 
 function AdminLayout() {
   const navigate = useNavigate();
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const whatsappWorkspace = pathname.replace(/\/$/, "") === "/admin/agente";
   const [authState, setAuthState] = useState<AuthState>("checking");
   const [access, setAccess] = useState<AdminAccess>(null);
   const [retryCount, setRetryCount] = useState(0);
@@ -164,8 +166,8 @@ function AdminLayout() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-gray-50">
-      <main className="flex-1 overflow-x-hidden">
+    <div className={`flex flex-col bg-gray-50 ${whatsappWorkspace ? "h-full min-h-0 overflow-hidden" : "min-h-screen"}`}>
+      <main className={`flex-1 ${whatsappWorkspace ? "min-h-0 overflow-hidden" : "overflow-x-hidden"}`}>
         <Outlet />
       </main>
       {access === "admin" && <AdminWhatsappAlerts />}
