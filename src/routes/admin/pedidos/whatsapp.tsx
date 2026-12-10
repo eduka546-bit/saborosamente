@@ -24,6 +24,7 @@ import { extrairMontagemPersonalizadaPedido, formatarMontagemPersonalizadaPedido
 import { supabase } from "@/integrations/supabase/client";
 import { createWhatsappAdminOrder } from "@/lib/admin-whatsapp-order.functions";
 import { interpretarResumoWhatsapp } from "@/lib/whatsapp-order-parser";
+import { clientesDePedidosImportados, clienteCorrespondeBusca, normalizarTelefoneCliente, rotuloOrigemCliente, type OrigemClienteComercial } from "@/lib/clientes-pedidos-importados";
 import { interpretarListaSaboresPorNome } from "@/lib/whatsapp-named-item-parser";
 import { codigoComboPronto } from "@/lib/combo-pronto-codigo";
 import { completarSaboresSemCodigoP10 } from "@/lib/pedidos10-whatsapp-parser";
@@ -63,7 +64,9 @@ type Product = {
 type RegisteredCustomer = {
   id: string;
   historico?: boolean;
+  origemHistorico?: OrigemClienteComercial;
   email?: string | null;
+  referencia?: string | null;
   nome: string | null;
   telefone: string | null;
   cidade: string | null;
@@ -300,7 +303,7 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
   // Busca apenas quando o operador digita; não baixa a base inteira.
   const searchTerm = customerSearch.trim().replace(/[%_,()]/g, "");
   const { data: registeredCustomers = [], isFetching: customersLoading, isError: customersError } = useQuery({
-    queryKey: ["whatsapp-customer-search", "comercial", searchTerm],
+    queryKey: ["whatsapp-customer-search", "comercial-p10", searchTerm],
     queryFn: async () => {
       const columns = "id,nome,telefone,cidade,bairro,endereco,numero,complemento,cep";
       const nameQuery = supabase.from("profiles").select(columns).ilike("nome", `%${searchTerm}%`).limit(12);
@@ -316,6 +319,20 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
       const historyResult = await Promise.all([
         history.select(historyColumns).ilike("nome", `%${searchTerm}%`).order("ultimo_pedido_em", { ascending: false }).limit(15),
         ...(digits.length >= 4 ? [(supabase as any).from("clientes_whatsapp_historico").select(historyColumns).ilike("telefone_normalizado", `%${digits}%`).order("ultimo_pedido_em", { ascending: false }).limit(15)] : []),
+      ]);
+      // Inclui os comprovantes importados do Pedidos10 e os pedidos manuais
+      // mesmo que ainda não tenham uma ficha na tabela de histórico WhatsApp.
+      const colunasPedidos = "id,origem,created_at,nome_cliente,cliente_nome,telefone_cliente,cliente_telefone,email_cliente,cliente_email,endereco_cidade,endereco_bairro,endereco_rua,endereco_numero,endereco_complemento,endereco_cep,endereco_referencia";
+      const buscarPedidos = (coluna: string, termo: string) => (supabase as any)
+        .from("pedidos").select(colunasPedidos).in("origem", ["pedidos10", "manual", "whatsapp"])
+        .ilike(coluna, `%${termo}%`).order("created_at", { ascending: false }).limit(40);
+      const pedidosResult = await Promise.all([
+        buscarPedidos("nome_cliente", searchTerm),
+        buscarPedidos("cliente_nome", searchTerm),
+        ...(digits.length >= 4 ? [
+          buscarPedidos("telefone_cliente", digits.slice(-4)),
+          buscarPedidos("cliente_telefone", digits.slice(-4)),
+        ] : []),
       ]);
       const profiles = new Map<string, RegisteredCustomer>();
       for (const response of result) {
@@ -334,7 +351,7 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
         if (response.error) throw response.error;
         for (const ficha of response.data ?? []) {
           comerciais.set(ficha.id, {
-            id: ficha.id, historico: true, nome: ficha.nome, telefone: ficha.telefone_normalizado,
+            id: ficha.id, historico: true, origemHistorico: "whatsapp", nome: ficha.nome, telefone: ficha.telefone_normalizado,
             email: ficha.email, cidade: ficha.cidade, bairro: ficha.bairro, endereco: ficha.rua,
             numero: ficha.numero, complemento: ficha.complemento, cep: ficha.cep,
           });
@@ -342,7 +359,21 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
       }
       // Keep history separately, even with a matching account: only an
       // actual profile may be linked as user_id when saving the order.
-      return [...filtered, ...comerciais.values()].slice(0, 30);
+      const pedidosPorId = new Map<string, Record<string, unknown>>();
+      for (const response of pedidosResult) {
+        if (response.error) throw response.error;
+        for (const pedido of response.data ?? []) pedidosPorId.set(pedido.id, pedido);
+      }
+      const historicos = [...comerciais.values()].filter(ficha => clienteCorrespondeBusca(ficha, searchTerm));
+      const importados = clientesDePedidosImportados([...pedidosPorId.values()], searchTerm).filter(ficha => {
+        // O histórico comercial tem prioridade sobre duplicatas do WhatsApp,
+        // sem ocultar clientes ou endereços do Pedidos10.
+        const telefoneFicha = normalizarTelefoneCliente(ficha.telefone);
+        return ficha.origemHistorico !== "whatsapp" || !/^\d{10,11}$/.test(telefoneFicha) ||
+          !historicos.some(h => normalizarTelefoneCliente(h.telefone) === telefoneFicha &&
+            String(h.nome ?? "").trim().toLowerCase() === String(ficha.nome ?? "").trim().toLowerCase());
+      });
+      return [...filtered, ...historicos.slice(0,15), ...importados.slice(0,30)];
     },
     enabled: searchTerm.length >= 2,
     staleTime: 20_000,
@@ -434,23 +465,29 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
     else if (selectedCustomer?.historico) setEmail("");
     setSalvarEnderecoCadastro(false);
     setCustomerSearch("");
-    setNome(profile.nome || nome);
-    setTelefone(profile.telefone || telefone);
+    setNome(profile.historico ? (profile.nome || "") : (profile.nome || nome));
+    setTelefone(profile.historico ? (profile.telefone || "") : (profile.telefone || telefone));
     // O endereço do WhatsApp/digitado vence o cadastro. Endereço proveniente
     // de outra conta NÃO é carregado indevidamente ao trocar de cliente.
+    const telefoneAtual = normalizarTelefoneCliente(telefone);
+    const telefoneFicha = normalizarTelefoneCliente(profile.telefone);
+    const mesmoNome = !!nome.trim() && nome.trim().toLowerCase() === String(profile.nome ?? "").trim().toLowerCase();
+    const mesmaPessoa = telefoneAtual && telefoneFicha ? telefoneAtual === telefoneFicha : mesmoNome;
+    const origemSegura = profile.historico && !mesmaPessoa ? null : enderecoOrigem;
     const enderecoNovo = enderecoAoSelecionarCliente(
       { cidade, bairro, rua, numero, complemento, cep },
       { cidade: profile.cidade, bairro: profile.bairro, rua: profile.endereco,
         numero: profile.numero, complemento: profile.complemento, cep: profile.cep },
-      enderecoOrigem,
+      origemSegura,
     );
+    if (profile.historico && origemSegura !== "pedido") setReferencia(profile.referencia || "");
     setCidade(enderecoNovo.cidade);
     setBairro(enderecoNovo.bairro);
     setRua(enderecoNovo.rua);
     setNumero(enderecoNovo.numero);
     setComplemento(enderecoNovo.complemento);
     setCep(enderecoNovo.cep);
-    if (enderecoOrigem !== "pedido") setEnderecoOrigem("cadastro");
+    if (origemSegura !== "pedido") setEnderecoOrigem("cadastro");
   };
 
   const usarEnderecoDaConta = () => {
@@ -1054,7 +1091,7 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
             <Input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="E-mail (opcional)"/>
             <Input value={customerSearch} onChange={e=>setCustomerSearch(e.target.value)} placeholder="Buscar cliente por nome ou telefone"/>
             {selectedCustomer && <div className="flex justify-between gap-2"><span>{selectedCustomer.nome}</span><button type="button" onClick={()=>{setSelectedCustomer(null);setSalvarEnderecoCadastro(false);}}>Desvincular</button></div>}
-            {!selectedCustomer && registeredCustomers.map(p=><button type="button" key={p.id} className="block w-full text-left border rounded p-2" onClick={()=>selecionarConta(p)}>{p.nome} · {p.telefone} · {p.historico ? "WhatsApp" : "Site"}</button>)}
+            {!selectedCustomer && registeredCustomers.map(p=><button type="button" key={p.id} className="block w-full text-left border rounded p-2" onClick={()=>selecionarConta(p)}>{p.nome} · {p.telefone} · {p.historico ? rotuloOrigemCliente(p.origemHistorico) : "Site"}</button>)}
           </div>
         </details>
       </section>
@@ -1151,13 +1188,13 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
               Buscar cliente
             </h2>
             <p className="text-xs text-gray-500">
-              Busque clientes com conta no site ou registrados no histórico comercial do WhatsApp. Selecionar um cliente manual preenche os dados sem criar uma conta.
+              Busque clientes do site, WhatsApp, Pedidos10 e pedidos manuais já registrados. Selecionar um cliente do histórico preenche os dados sem criar uma conta.
             </p>
             {selectedCustomer ? (
               <div className="flex items-center justify-between gap-3 rounded-lg border border-green-300 bg-green-50 p-3">
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-green-800 truncate">
-                    {selectedCustomer.historico ? "Cliente do WhatsApp:" : "Conta vinculada:"} {selectedCustomer.nome || "Cliente cadastrado"}
+                    {selectedCustomer.historico ? `Cliente · ${rotuloOrigemCliente(selectedCustomer.origemHistorico)}:` : "Conta vinculada:"} {selectedCustomer.nome || "Cliente cadastrado"}
                   </p>
                   <p className="text-xs text-green-700">
                     {selectedCustomer.telefone || "Telefone não informado"} · {selectedCustomer.historico ? "Histórico comercial" : "Histórico do site"}
@@ -1190,7 +1227,7 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
                         className="w-full px-3 py-2 text-left hover:bg-green-50 transition-colors"
                       >
                         <p className="text-sm font-medium text-gray-800">{profile.nome || "Cliente sem nome"}</p>
-                        <p className="text-xs text-gray-500">{profile.telefone || "Telefone não cadastrado"} · {profile.historico ? "WhatsApp / manual" : "Conta do site"}</p>
+                        <p className="text-xs text-gray-500">{profile.telefone || "Telefone não cadastrado"} · {profile.historico ? rotuloOrigemCliente(profile.origemHistorico) : "Conta do site"}</p>
                       </button>
                     ))}
                   </div>
