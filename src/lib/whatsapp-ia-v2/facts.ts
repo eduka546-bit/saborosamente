@@ -11,12 +11,13 @@ export type StoreSnapshot = {
   ingredients: any[];
   checkedAt: number;
 };
-// Fail closed on missing prices instead of silently using fallback amounts.
+// Match the checkout's canonical default when no override is configured.
+// Reject malformed or incomplete overrides instead of blending uncertain values.
 export function buildFacts(s: StoreSnapshot): Facts {
   if (!s.settings || !Number.isFinite(s.checkedAt)) throw new Error("missing_settings");
   const raw = s.settings.parametros_loja?.precos_marmita;
   const weights = ["200g", "300g", "400g"] as const;
-  for (const w of weights) for (const tier of ["unit", "t5", "t10", "t20"]) {
+  if (raw != null) for (const w of weights) for (const tier of ["unit", "t5", "t10", "t20"]) {
     const value = raw?.[w]?.[tier];
     if (value == null || !Number.isFinite(Number(value)) || Number(value) <= 0)
       throw new Error("unverified_price_table");
@@ -54,6 +55,7 @@ export function buildFacts(s: StoreSnapshot): Facts {
     checkedAt: s.checkedAt, products: variants,
     business: {
       catalogo: details, tabelaPrecosMarmitas: table,
+      origemTabelaPrecos: raw == null ? "tabela padrão do checkout" : "configuração da loja",
       regraPrecos: "Faixas de marmitas: 1–4 unit; 5–9 t5; 10–19 t10; 20+ t20. Não calcule total final; checkout deve confirmar.",
       cidadesComTaxaCadastrada: s.rates.map(t => ({ cidade: t.cidade, bairro: t.bairro, taxaBase: Number(t.valor) })),
       avisoEntrega: "Taxas base não são frete final. Confirme datas, mínimos, descontos e disponibilidade de entrega com equipe até integrar checkout.",
