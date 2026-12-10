@@ -27,10 +27,10 @@ function InteligenciaPage() {
     queryFn: async () => {
       const until = new Date();
       const since = new Date(until.getTime() - channelPeriod * 86400000);
-      const rows = new Map<string, { id: string; origem: string | null; user_id: string | null; valor_total: number | null; total: number | null }>();
+      const rows = new Map<string, { id: string; origem: string | null; user_id: string | null; valor_total: number | null; total: number | null; desconto_aplicado: number | null; cashback_usado: number | null }>();
       for (let offset = 0; ; offset += 500) {
         const { data, error } = await supabase.from("pedidos")
-          .select("id,origem,user_id,valor_total,total")
+          .select("id,origem,user_id,valor_total,total,desconto_aplicado,cashback_usado")
           .eq("status", "entregue").gte("created_at", since.toISOString())
           .lt("created_at", until.toISOString()).order("id").range(offset, offset + 499);
         if (error) throw error;
@@ -57,6 +57,29 @@ function InteligenciaPage() {
   const delivered = channelRows.reduce((sum, [, s]) => sum + s.orders, 0);
   const linked = channelRows.reduce((sum, [, s]) => sum + s.linked, 0);
   const brl = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+  const expensesQuery = useQuery({
+    queryKey: ["intel-despesas-planejadas"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("financeiro_despesas_operacionais")
+        .select("id,valor_mensal").eq("ativo", true).order("id");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const expenses = expensesQuery.data ?? [];
+  const expenseValid = expenses.length > 0 && expenses.every(e => e.valor_mensal != null && Number.isFinite(Number(e.valor_mensal)) && Number(e.valor_mensal) >= 0);
+  const expenseTotal = expenses.reduce((sum,e) => sum + Number(e.valor_mensal ?? 0), 0);
+  const deliveredOrders = channelQuery.data ?? [];
+  const promo = (field: "desconto_aplicado" | "cashback_usado") => {
+    const values = deliveredOrders.map(o => o[field]);
+    const valid = values.every(v => v != null && Number.isFinite(Number(v)) && Number(v) >= 0);
+    const total = values.reduce<number>((sum,v) => sum + Number(v ?? 0), 0);
+    const orders = values.filter(v => Number(v) > 0).length;
+    return { total, orders, valid };
+  };
+  const discountStats = promo("desconto_aplicado");
+  const cashbackStats = promo("cashback_usado");
 
   const stockSizesQuery = useQuery({
     queryKey: ["intel-estoque-por-tamanho"],
@@ -170,6 +193,7 @@ function InteligenciaPage() {
     { label: "Vendas identificadas", query: salesSizesQuery },
     { label: "Clientes", query: segmentosQuery },
     { label: "Pedidos por canal", query: channelQuery },
+    { label: "Despesas planejadas", query: expensesQuery },
     { label: "Reposição", query: reposicaoQuery },
     { label: "Teste A/B", query: abQuery },
   ];
@@ -389,6 +413,29 @@ function InteligenciaPage() {
           {!channelRows.length && <p className="mt-3 text-sm">Nenhum pedido entregue no período.</p>}
           <p className="mt-3 text-xs text-[#62766b]">Cada ID de pedido é contado uma vez. Duplicidades entre registros de canais diferentes ainda não foram conciliadas. Sem vínculo significa pedido, não cliente único.</p>
         </> : <p role="status" className="mt-3 text-sm">Dados indisponíveis ou em carregamento.</p>}
+      </section>
+
+      <section className="rounded-2xl border bg-white p-5">
+        <h2 className="text-lg font-black text-[#173a2d]">Descontos, cashback e planejamento financeiro</h2>
+        <p className="text-sm text-[#62766b]">Benefícios dos pedidos entregues no período selecionado acima ({channelPeriod} dias). Despesas são metas mensais cadastradas.</p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <article className="rounded-xl border p-4">
+            <p className="text-xs font-bold">Descontos registrados</p>
+            <p className="text-2xl font-black text-primary">{channelQuery.isSuccess && !channelQuery.isError && discountStats.valid ? brl(discountStats.total) : "—"}</p>
+            <p className="text-xs">{channelQuery.isSuccess && !channelQuery.isError && discountStats.valid ? discountStats.orders + " pedidos" : "Dados incompletos ou indisponíveis"}</p>
+          </article>
+          <article className="rounded-xl border p-4">
+            <p className="text-xs font-bold">Cashback utilizado</p>
+            <p className="text-2xl font-black text-primary">{channelQuery.isSuccess && !channelQuery.isError && cashbackStats.valid ? brl(cashbackStats.total) : "—"}</p>
+            <p className="text-xs">{channelQuery.isSuccess && !channelQuery.isError && cashbackStats.valid ? cashbackStats.orders + " pedidos" : "Dados incompletos ou indisponíveis"}</p>
+          </article>
+          <article className="rounded-xl border p-4">
+            <p className="text-xs font-bold">Despesas mensais cadastradas</p>
+            <p className="text-2xl font-black text-primary">{expensesQuery.isSuccess && !expensesQuery.isError && expenseValid ? brl(expenseTotal) : "—"}</p>
+            <p className="text-xs">{expensesQuery.isSuccess && !expensesQuery.isError && expenseValid ? expenses.length + " despesas ativas" : "Dados incompletos ou indisponíveis"}</p>
+          </article>
+        </div>
+        <p className="mt-3 text-xs text-[#62766b]">Não é uma DRE. Benefícios são exibidos separadamente, sem nova dedução no valor dos pedidos. Despesas cadastradas não comprovam pagamentos. Não calcula lucro nem causalidade das promoções.</p>
       </section>
 
       <section className="rounded-2xl border bg-white p-5">
