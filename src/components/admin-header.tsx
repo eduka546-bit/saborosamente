@@ -199,7 +199,7 @@ export function AdminHeader() {
 
   if (acessoCustos) {
     return (
-      <header className="sticky top-0 z-[9999] w-full border-b border-white/10 bg-primary text-white shadow-lg">
+      <header className="sticky top-0 z-[9999] w-full shrink-0 border-b border-white/10 bg-primary text-white shadow-lg">
         <div className="mx-auto flex h-16 max-w-[1800px] items-center justify-between px-4">
           <div className="flex items-center gap-2 font-black">
             <CircleDollarSign size={22} /> Controle de Custos
@@ -214,7 +214,7 @@ export function AdminHeader() {
   }
 
   return (
-    <header className="bg-primary text-white shadow-lg sticky top-0 z-[9999] w-full border-b border-white/10">
+    <header className="bg-primary text-white shadow-lg sticky top-0 z-[9999] w-full shrink-0 border-b border-white/10">
       <div className="mx-auto flex h-16 max-w-[1800px] items-center justify-between px-4 gap-4">
         <div className="flex items-center gap-2 xl:gap-8 py-2 min-w-0">
           {/* Botão do menu mobile — só aparece em telas menores que lg */}
