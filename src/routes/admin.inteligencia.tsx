@@ -19,7 +19,7 @@ export const Route = createFileRoute("/admin/inteligencia")({
 });
 
 function InteligenciaPage() {
-  const { data: funil = [] } = useQuery({
+  const funilQuery = useQuery({
     queryKey: ["intel-funil-30d"],
     queryFn: async () => {
       const { data, error } = await supabase.rpc("funil_analytics", { p_dias: 30 });
@@ -28,7 +28,7 @@ function InteligenciaPage() {
     },
   });
 
-  const { data: estoque = [] } = useQuery({
+  const estoqueQuery = useQuery({
     queryKey: ["intel-estoque"],
     queryFn: async () => {
       const { data, error } = await supabase.rpc("inteligencia_estoque");
@@ -37,7 +37,7 @@ function InteligenciaPage() {
     },
   });
 
-  const { data: segmentos = [] } = useQuery({
+  const segmentosQuery = useQuery({
     queryKey: ["intel-segmentos"],
     queryFn: async () => {
       const { data, error } = await supabase.rpc("segmentos_clientes");
@@ -46,7 +46,7 @@ function InteligenciaPage() {
     },
   });
 
-  const { data: reposicao = [] } = useQuery({
+  const reposicaoQuery = useQuery({
     queryKey: ["intel-reposicao"],
     queryFn: async () => {
       const { data, error } = await supabase.rpc("demanda_reposicao");
@@ -55,7 +55,7 @@ function InteligenciaPage() {
     },
   });
 
-  const { data: ab = [] } = useQuery({
+  const abQuery = useQuery({
     queryKey: ["intel-ab-product-cta"],
     queryFn: async () => {
       const { data, error } = await supabase.rpc("ab_test_resultados", {
@@ -67,6 +67,18 @@ function InteligenciaPage() {
     },
   });
 
+  const { data: funil = [] } = funilQuery;
+  const { data: estoque = [] } = estoqueQuery;
+  const { data: segmentos = [] } = segmentosQuery;
+  const { data: reposicao = [] } = reposicaoQuery;
+  const { data: ab = [] } = abQuery;
+  const sources = [
+    { label: "Funil", query: funilQuery },
+    { label: "Estoque", query: estoqueQuery },
+    { label: "Clientes", query: segmentosQuery },
+    { label: "Reposição", query: reposicaoQuery },
+    { label: "Teste A/B", query: abQuery },
+  ];
   const counts = (segmentos as any[]).reduce((acc: Record<string, number>, item: any) => {
     acc[item.segmento] = (acc[item.segmento] || 0) + 1;
     return acc;
@@ -101,6 +113,33 @@ function InteligenciaPage() {
           <Megaphone className="size-4" /> Abrir campanhas
         </Link>
       </div>
+
+      <section className="rounded-2xl border bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-black text-[#173a2d]">Central de inteligência SaborosaMente</h2>
+            <p className="text-sm text-[#62766b]">Diagnóstico somente leitura. Nenhuma ação automática é executada.</p>
+          </div>
+          <button type="button" className="rounded-xl border px-4 py-2 text-sm font-bold text-primary"
+            disabled={sources.some(({ query }) => query.isFetching)}
+            onClick={() => { void Promise.all(sources.map(({ query }) => query.refetch())); }}>
+            Atualizar indicadores
+          </button>
+        </div>
+        <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          {sources.map(({ label, query }) => (
+            <div key={label} className="rounded-xl border p-3">
+              <p className="text-xs font-bold">{label}</p>
+              <p className={query.isError ? "text-sm text-red-700" : "text-sm text-[#62766b]"}>
+                {query.isError ? "Falha na consulta" : query.isFetching ? "Atualizando…" : query.isSuccess ? "Consulta concluída" : "Aguardando"}
+              </p>
+            </div>
+          ))}
+        </div>
+        {sources.some(({ query }) => query.isError || query.isPending) && (
+          <p role="status" className="mt-3 text-sm text-amber-800">Indicadores abaixo podem estar incompletos. Não interprete ausência de dados como zero.</p>
+        )}
+      </section>
 
       <section>
         <div className="mb-3 flex items-center gap-2">
