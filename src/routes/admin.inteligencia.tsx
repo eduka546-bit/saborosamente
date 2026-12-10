@@ -140,6 +140,26 @@ function InteligenciaPage() {
     return acc;
   }, {});
 
+  const registeredBuyers = (segmentos as any[]).filter(item =>
+    Number(item.pedidos) > 0 && item.ultima_compra &&
+    Number.isFinite(Date.parse(item.ultima_compra)) &&
+    item.dias_sem_comprar != null &&
+    Number.isFinite(Number(item.dias_sem_comprar)) &&
+    Number(item.dias_sem_comprar) >= 0
+  );
+  const recencyGroups = [
+    { label: "Até 14 dias", min: 0, max: 14 },
+    { label: "15–29 dias", min: 15, max: 29 },
+    { label: "30–59 dias", min: 30, max: 59 },
+    { label: "60–89 dias", min: 60, max: 89 },
+    { label: "90 dias ou mais", min: 90, max: Infinity },
+  ].map(group => ({
+    ...group,
+    buyers: registeredBuyers.filter(item =>
+      Number(item.dias_sem_comprar) >= group.min && Number(item.dias_sem_comprar) <= group.max
+    ),
+  }));
+
   const copySegment = async (segmento: string) => {
     const phones = (segmentos as any[])
       .filter((item) => item.segmento === segmento && item.telefone)
@@ -313,6 +333,23 @@ function InteligenciaPage() {
         </div>
       </section>
 
+      <section className="rounded-2xl border bg-white p-5">
+        <h2 className="text-lg font-black text-[#173a2d]">Oportunidades de recompra</h2>
+        <p className="mt-1 text-sm text-[#62766b]">Recência dos clientes vinculados a contas do site, considerando pedidos não cancelados. Grupos exclusivos, sem envio de mensagens.</p>
+        {segmentosQuery.isSuccess && !segmentosQuery.isError ? <>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {recencyGroups.map(group => (
+              <article key={group.label} className="rounded-xl border p-4">
+                <p className="text-xs font-bold text-[#62766b]">{group.label}</p>
+                <p className="mt-2 text-2xl font-black text-primary">{group.buyers.length}</p>
+                <p className="text-xs text-[#62766b]">clientes vinculados</p>
+              </article>
+            ))}
+          </div>
+          <p className="mt-3 text-sm text-amber-800">Cobertura parcial: compras sem conta vinculada não entram neste indicador. Não utilizar os totais como base completa de clientes nem como autorização de marketing.</p>
+        </> : <p role="status" className="mt-3 text-sm">Dados de clientes indisponíveis ou em carregamento.</p>}
+      </section>
+
       <section>
         <div className="mb-3 flex items-center gap-2">
           <Users className="size-5 text-primary" />
@@ -322,9 +359,10 @@ function InteligenciaPage() {
           {["vip","recorrente","novo","ativo","inativo"].map((segmento) => (
             <article key={segmento} className="rounded-2xl border bg-white p-4">
               <p className="text-xs font-black uppercase text-[#527164]">{segmento}</p>
-              <p className="mt-2 text-2xl font-black text-primary">{counts[segmento] || 0}</p>
+              <p className="mt-2 text-2xl font-black text-primary">{segmentosQuery.isSuccess && !segmentosQuery.isError ? counts[segmento] || 0 : "—"}</p>
               <button
                 type="button"
+                disabled={!segmentosQuery.isSuccess || segmentosQuery.isError}
                 onClick={() => copySegment(segmento)}
                 className="mt-3 inline-flex items-center gap-1 text-[11px] font-bold text-primary hover:underline"
               >
