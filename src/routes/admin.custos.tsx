@@ -1,4 +1,4 @@
-import { linhasCustoReceita, custoLinhaReceita, custoComMargemReceita } from "@/lib/cozinha-custos";
+import { linhasCustoReceita, custoLinhaReceita, custoComMargemReceita, calcularCustoPreparacao, custoUnitarioIngrediente } from "@/lib/cozinha-custos";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -205,6 +205,39 @@ function CustosMargensPage() {
         return linhas.reduce((total,linha)=>total+custoLinhaReceita(linha,Number(tam),prepMap,prepItensByPrep,ingMap),0);
       };
 
+      const verificarCustoProduto = (produto: any, tam: string): string[] => {
+        const receita = recByProduct.get(produto.id);
+        if (!receita) return ["Receita não vinculada"];
+        const montagem = montagemByRec.get(receita.id) || [];
+        const linhas = linhasCustoReceita(receita, itensByRec.get(receita.id) || [], montagem, [...prepMap.values()], prepItensByPrep, [...ingMap.values()]);
+        const campo = tam === "150" ? "gramas_personalizada" : "gramas_" + tam;
+        const pendencias: string[] = [];
+        const positivas = linhas.filter(l => Number(l[campo]) > 0);
+        if (!positivas.length) pendencias.push("Sem componentes com quantidade positiva");
+        for (const m of montagem) {
+          if (Number(m["gramas_" + tam]) > 0 && !linhas.some(l => l.id === m.id)) {
+            pendencias.push("Montagem sem vínculo de custo confirmado: " + m.nome);
+          }
+        }
+        for (const l of positivas) {
+          if (l.preparacao_id) {
+            const result = calcularCustoPreparacao(l.preparacao_id, prepMap, prepItensByPrep, ingMap);
+            pendencias.push(...result.pendencias);
+            if (!Number.isFinite(result.porGrama) || result.porGrama < 0) pendencias.push("Custo inválido de preparação");
+          } else {
+            const ing = ingMap.get(l.ingrediente_id);
+            if (!ing) pendencias.push("Ingrediente ausente");
+            else {
+              const unit = custoUnitarioIngrediente(ing);
+              if (!Number.isFinite(unit) || unit < 0 || (unit === 0 && !/^água$/i.test(String(ing.nome).trim()))) pendencias.push(ing.nome + ": preço ausente ou inválido");
+            }
+          }
+          const lineCost = custoLinhaReceita(l, Number(tam), prepMap, prepItensByPrep, ingMap);
+          if (!Number.isFinite(lineCost) || lineCost < 0) pendencias.push("Custo de componente inválido");
+        }
+        return [...new Set(pendencias)];
+      };
+
       const produtosCalculados = (prod.data ?? []).map((p: any) => {
         const tamanhos =
           p.tipo_produto === "sopa"
@@ -231,6 +264,7 @@ function CustosMargensPage() {
               custo,
               custoBase: custoIngredientes + custoEmbalagem.total,
               custoIngredientes,
+              pendenciasCusto: verificarCustoProduto(p, tam),
               custoEmbalagem,
               preco,
               margem,
@@ -426,7 +460,7 @@ function CustosMargensPage() {
   const recipeProductIds = new Set((data?.receitas ?? []).map(r => r.produto_id));
   const technicalRows = linhasProdutos.map(x => ({
     ...x,
-    basicCostValid: recipeProductIds.has(x.id) &&
+    basicCostValid: recipeProductIds.has(x.id) && x.pendenciasCusto.length === 0 &&
       Number.isFinite(x.custoIngredientes) && x.custoIngredientes > 0 &&
       Number.isFinite(x.custoEmbalagem.embalagem) && x.custoEmbalagem.embalagem > 0 &&
       Number.isFinite(x.custoEmbalagem.etiqueta) && x.custoEmbalagem.etiqueta > 0 &&
@@ -1080,13 +1114,13 @@ function CustosMargensPage() {
             <div className="rounded-2xl border bg-white p-5">
               <p className="text-xs font-bold uppercase text-gray-400">Margem técnica média estimada</p>
               <p className="mt-1 text-2xl font-black text-emerald-600">{basicMean === null ? "—" : pct(basicMean)}</p>
-              <p className="text-xs text-gray-500">{basicValidCount} variações com checagem básica</p>
+              <p className="text-xs text-gray-500">{basicValidCount} variações sem pendências detectadas</p>
             </div>
           </div>
 
           <div className="rounded-2xl border bg-white p-4">
             <div className="flex flex-wrap items-center gap-3">
-              <div className="mr-auto"><h3 className="font-black">Análise técnica de rentabilidade</h3><p className="text-xs text-gray-500">{technicalRows.length-basicValidCount} variações precisam de conferência básica. Não representa lucro líquido.</p></div>
+              <div className="mr-auto"><h3 className="font-black">Análise técnica de rentabilidade</h3><p className="text-xs text-gray-500">{technicalRows.length-basicValidCount} variações precisam de conferência de custos. Não representa lucro líquido.</p></div>
               <select aria-label="Filtrar rentabilidade" className="rounded-lg border p-2 text-sm" value={productFilter} onChange={e=>setProductFilter(e.target.value)}>
                 <option value="todos">Todos</option><option value="conferir">Conferir custos</option><option value="negativa">Margem negativa</option><option value="baixa">Margem abaixo de 30%</option><option value="marmita">Marmitas</option><option value="sopa">Sopas</option><option value="complemento">Complementos</option>
               </select>
@@ -1094,7 +1128,7 @@ function CustosMargensPage() {
                 <option value="nome">Nome</option><option value="margem">Menor margem primeiro</option><option value="contribuicao">Maior diferença preço-custo</option>
               </select>
             </div>
-            <p className="mt-3 text-xs text-amber-800">Checagem básica exige receita, ingredientes, embalagem, etiqueta e preço positivos. Não garante a integridade de cada ingrediente. Valores de tabela não consideram descontos, taxas, tributos ou despesas fixas.</p>
+            <p className="mt-3 text-xs text-amber-800">Validação verifica vínculos de montagem, custos de ingredientes e preparações, embalagem, etiqueta e preço. Não substitui a revisão física das fichas. Valores de tabela não consideram descontos, taxas, tributos ou despesas fixas.</p>
           </div>
 
           <div className="overflow-hidden rounded-2xl border bg-white shadow-sm">
@@ -1114,7 +1148,7 @@ function CustosMargensPage() {
                 <tbody>
                   {visibleTechnicalRows.map((x: any) => (
                     <tr key={`${x.id}-${x.tam}`} className="border-t">
-                      <td className="px-4 py-3 font-semibold">{x.nome}</td>
+                      <td className="px-4 py-3 font-semibold">{x.nome}{!x.basicCostValid && <ul className="mt-1 list-disc pl-4 text-xs font-normal text-amber-800">{(x.pendenciasCusto.length ? x.pendenciasCusto : ["Confira receita, custo, embalagem, etiqueta e preço"]).map((p: string) => <li key={p}>{p}</li>)}</ul>}</td>
                       <td className="px-4 py-3 capitalize">{x.tipo}</td>
                       <td className="px-4 py-3">{x.tam} g</td>
                       <td className="px-4 py-3 text-right">{x.basicCostValid ? brl(x.custo) : "Conferir"}</td>
