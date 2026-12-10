@@ -127,7 +127,10 @@ Deno.serve(async (req: Request) => {
       metaError = "Esta campanha não registrou o template usado. Métricas de clique da Meta ficam disponíveis apenas para campanhas novas com template registrado.";
     }
 
+    const { data: conversoes, error: erroConversoes } = await supabase.rpc("whatsapp_campanha_conversoes", { p_campanha: campanhaId });
     return response({
+      conversoes: erroConversoes ? null : conversoes,
+      conversoes_error: erroConversoes ? "Não foi possível calcular pedidos associados." : null,
       local: {
         enviados: enviadosLocal,
         entregues: entreguesLocal,
