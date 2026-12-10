@@ -27,7 +27,8 @@ type Payload = {
   midia_tipo: string;
   template?: Template | null;
   media_id?: string | null;
-  action?: "validar_midia" | "cancelar" | "reincluir_falhas" | "excluir" | "prever_avisos" | "enviar_avisos";
+  action?: "validar_midia" | "cancelar" | "reincluir_falhas" | "excluir" | "prever_avisos" | "enviar_avisos" | "registrar_solicitacao_anterior";
+  solicitacao_anterior?: { telefone:string; nome?:string; cidade:string; evidencia:string; data:string; solicitacao_especifica:boolean };
   cidades?: string[];
   nome_campanha?: string;
   confirmar_rota?: boolean;
@@ -426,6 +427,22 @@ Deno.serve(async (req: Request) => {
       } catch (e) {
         return new Response(JSON.stringify({ error: e instanceof Error ? e.message : "Não foi possível validar a mídia." }), { status: 422, headers: { "Content-Type": "application/json", ...CORS_HEADERS } });
       }
+    }
+    if(body.action==="registrar_solicitacao_anterior") {
+      if(authorization.caller!=="admin") return respostaJson({error:"Apenas administrador autenticado."},403);
+      const dado=body.solicitacao_anterior;
+      const numero=normalizarTelefoneBrasileiro(dado?.telefone);
+      const evidencia=String(dado?.evidencia||"").trim();
+      const data=String(dado?.data||"");
+      const dataValida=/^\d{4}-\d{2}-\d{2}$/.test(data)&&!Number.isNaN(Date.parse(data))&&new Date(data+"T00:00:00Z").toISOString().slice(0,10)===data&&data<=new Date().toISOString().slice(0,10);
+      if(!numero||!dado||!ROTAS[dado.cidade]||!dataValida||evidencia.length<12||evidencia.length>500||dado.solicitacao_especifica!==true) return respostaJson({error:"Informe número, cidade, data e referência verificável da solicitação específica anterior."},400);
+      const {data:bloqueado,error:erroBloqueio}=await supabase.from("whatsapp_marketing_optout").select("numero_base").eq("numero_base",numero).maybeSingle();
+      if(erroBloqueio) throw Error("Falha ao verificar descadastro.");
+      if(bloqueado) return respostaJson({error:"Número descadastrado. Não é possível importar autorização anterior."},409);
+      const {error}=await supabase.from("whatsapp_avisos_entrega_numeros").insert({numero_base:numero,nome:String(dado.nome||"").slice(0,120),cidade:dado.cidade,ativo:true,origem:"autorizacao_anterior_documentada",evidencia:data+" | "+evidencia,atualizado_em:new Date().toISOString()});
+      if(error?.code==="23505") return respostaJson({error:"Já existe preferência para este número. Uma autorização anterior não pode sobrescrever preferência atual ou cancelamento."},409);
+      if(error) throw Error("Não foi possível registrar a solicitação anterior.");
+      return respostaJson({success:true});
     }
     if (body.action === "prever_avisos" || body.action === "enviar_avisos") {
       const contatosAviso=Array.isArray(body.contatos)?body.contatos:[];
