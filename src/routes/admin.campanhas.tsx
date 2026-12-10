@@ -551,7 +551,7 @@ function AdminCampaignPage() {
       return data || null;
     },
     enabled: !!campanhaDetalhes,
-    refetchInterval: campanhaDetalhes ? 10000 : false,
+    refetchInterval: campanhaDetalhes ? 60000 : false,
   });
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -2786,6 +2786,22 @@ function AdminCampaignPage() {
                     </p>
                   </div>
 
+                  {metricasCampanha?.conversoes && (()=> {
+                    const c=metricasCampanha.conversoes;
+                    const taxa=c.destinatarios_entregues>0?100*c.clientes_com_pedido/c.destinatarios_entregues:null;
+                    return <section className="mb-4 rounded-xl border border-green-200 bg-white p-4 space-y-3">
+                      <div><h4 className="text-sm font-bold text-gray-800">Pedidos associados à campanha</h4><p className="text-xs text-gray-500">Até 48h após entrega confirmada, pelo mesmo telefone. Cada pedido é associado somente à última campanha recebida antes da compra. Associação temporal, não prova de causalidade.</p></div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div className="rounded-lg bg-gray-50 p-2"><p className="text-xs text-gray-500">Clientes com pedido</p><strong>{c.clientes_com_pedido}</strong></div>
+                        <div className="rounded-lg bg-gray-50 p-2"><p className="text-xs text-gray-500">Pedidos válidos</p><strong>{c.pedidos_associados}</strong></div>
+                        <div className="rounded-lg bg-green-50 p-2"><p className="text-xs text-gray-600">Valor dos pedidos</p><strong>{formatarMoeda(Number(c.valor_pedidos))}</strong></div>
+                        <div className="rounded-lg bg-gray-50 p-2"><p className="text-xs text-gray-500">Conversão observada</p><strong>{taxa===null?"—":taxa.toFixed(2)+"%"}</strong></div>
+                      </div>
+                      <p className="text-xs text-gray-600">Base: {c.destinatarios_entregues} destinatários únicos com horário de entrega · {c.pedidos_entregues} pedidos já entregues ({formatarMoeda(Number(c.valor_entregue))}). Exclui cancelados e pedidos sem vínculo de telefone.</p>
+                      {c.cidades?.length>0 && <div className="overflow-auto"><table className="w-full text-xs text-left"><thead><tr className="border-b text-gray-500"><th className="py-2">Cidade do pedido</th><th>Clientes</th><th>Pedidos</th><th className="text-right">Valor</th></tr></thead><tbody>{c.cidades.map((x:any)=><tr key={x.cidade} className="border-b"><td className="py-2">{x.cidade}</td><td>{x.compradores}</td><td>{x.pedidos}</td><td className="text-right">{formatarMoeda(Number(x.valor_pedidos))}</td></tr>)}</tbody></table></div>}
+                    </section>;
+                  })()}
+                  {metricasCampanha?.conversoes_error && <p className="mb-3 text-xs text-amber-700">{metricasCampanha.conversoes_error}</p>}
                   {/* Lista de envios */}
                   <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-gray-600"><strong>{enviosCampanha.length} registros</strong> · {enviosCampanha.filter((e:any)=>e.status==="pendente").length} pendentes · {enviosCampanha.filter((e:any)=>e.status==="falhou").length} falhas · {enviosCampanha.filter((e:any)=>e.status==="bloqueado").length} bloqueados</div>
                   <div className="max-h-[32rem] overflow-y-auto space-y-2">
