@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { BarChart3, X } from "lucide-react";
 import type { AtendimentoEstado, Etiqueta } from "./WhatsAppBusinessTools";
+import { respostaAutomaticaExterna } from "@/lib/whatsapp-resposta-automatica";
 
 export type RelatorioWhatsApp = {
   total: number;
@@ -37,7 +38,7 @@ export function criarRelatorioWhatsApp(
     if (state?.responsavel_id) comResponsavel++;
     if (conversa.modo === "humano") humanos++;
     const mensagens = (Array.isArray(conversa.mensagens) ? conversa.mensagens : [])
-      .filter((msg: any) => msg?.role === "assistant" || msg?.role === "user");
+      .filter((msg: any) => (msg?.role === "assistant" || msg?.role === "user") && !respostaAutomaticaExterna(msg) && !msg?.campaign_id);
     const ultimo = mensagens.at(-1);
     const fim = Date.parse(state?.resolvida_em || "");
     const ultima = Date.parse(conversa.ultima_msg || "");
