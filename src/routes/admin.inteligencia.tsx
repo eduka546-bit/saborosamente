@@ -12,6 +12,7 @@ import {
   Megaphone,
 } from "lucide-react";
 import { toast } from "sonner";
+import { useState } from "react";
 
 export const Route = createFileRoute("/admin/inteligencia")({
   component: InteligenciaPage,
@@ -19,6 +20,27 @@ export const Route = createFileRoute("/admin/inteligencia")({
 });
 
 function InteligenciaPage() {
+  const [stockFilter, setStockFilter] = useState("alertas");
+  const stockSizesQuery = useQuery({
+    queryKey: ["intel-estoque-por-tamanho"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("produtos")
+        .select("id,nome,tipo_produto,estoque_200g,estoque_300g,estoque_400g")
+        .eq("ativo", true).eq("controle_estoque", true).order("nome");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const stockSizes = (stockSizesQuery.data ?? []).flatMap((p) => {
+    const tipo = p.tipo_produto ?? "marmita";
+    const sizes = tipo === "marmita"
+      ? [{ size: "200g", stock: p.estoque_200g, low: 4, urgent: 3 }, { size: "300g", stock: p.estoque_300g, low: 7, urgent: 5 }, { size: "400g", stock: p.estoque_400g, low: 7, urgent: 5 }]
+      : tipo === "sopa" ? [{ size: "400g", stock: p.estoque_400g, low: 7, urgent: 5 }]
+      : tipo === "complemento" || tipo === "bebida" ? [{ size: tipo === "complemento" ? "150g" : "UN", stock: p.estoque_200g, low: 7, urgent: 5 }] : [];
+    return sizes.map(s => ({ ...s, id: p.id + ":" + s.size, name: p.nome, status: s.stock == null || s.stock < 0 ? "Conferir" : s.stock === 0 ? "Zerado" : s.stock <= s.urgent ? "Urgente" : s.stock <= s.low ? "Baixo" : "Normal" }));
+  });
+  const visibleStock = stockSizes.filter(s => stockFilter === "todos" || (stockFilter === "alertas" ? s.status !== "Normal" : s.status === stockFilter));
+
   const funilQuery = useQuery({
     queryKey: ["intel-funil-30d"],
     queryFn: async () => {
@@ -75,6 +97,7 @@ function InteligenciaPage() {
   const sources = [
     { label: "Funil", query: funilQuery },
     { label: "Estoque", query: estoqueQuery },
+    { label: "Estoque por tamanho", query: stockSizesQuery },
     { label: "Clientes", query: segmentosQuery },
     { label: "Reposição", query: reposicaoQuery },
     { label: "Teste A/B", query: abQuery },
@@ -157,6 +180,26 @@ function InteligenciaPage() {
             </article>
           ))}
         </div>
+      </section>
+
+      <section className="rounded-2xl border bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h2 className="text-lg font-black">Disponibilidade por tamanho</h2>
+          <p className="text-sm text-[#62766b]">Estoque da loja • produtos ativos com controle de estoque • sem alterações automáticas.</p></div>
+          <select aria-label="Filtrar estoque" value={stockFilter} onChange={e => setStockFilter(e.target.value)} className="rounded-lg border p-2 text-sm">
+            <option value="alertas">Todos os alertas</option><option value="todos">Todos os tamanhos</option><option value="Zerado">Zerados</option><option value="Urgente">Urgentes</option><option value="Baixo">Baixos</option><option value="Conferir">Conferir dados</option>
+          </select>
+        </div>
+        {stockSizesQuery.isPending || stockSizesQuery.isError ? <p role="status" className="mt-4 text-sm">Estoque indisponível ou em carregamento.</p> : <>
+          <div className="my-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {["Zerado","Urgente","Baixo","Conferir"].map(status => <div key={status} className="rounded-xl border p-3"><p className="text-xs">{status}</p><b className="text-xl">{stockSizes.filter(s => s.status === status).length}</b></div>)}
+          </div>
+          <div className="max-h-96 overflow-auto">
+            <table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Produto</th><th className="p-2">Tamanho</th><th className="p-2">Saldo</th><th className="p-2">Situação</th></tr></thead>
+            <tbody>{visibleStock.map(s => <tr key={s.id} className="border-b"><td className="p-2">{s.name}</td><td className="p-2">{s.size}</td><td className="p-2">{s.stock ?? "—"}</td><td className="p-2 font-bold">{s.status}</td></tr>)}</tbody></table>
+            {!visibleStock.length && <p className="p-3 text-sm">Nenhum item neste filtro.</p>}
+          </div>
+        </>}
       </section>
 
       <section className="grid gap-6 xl:grid-cols-2">
