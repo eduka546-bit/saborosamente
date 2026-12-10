@@ -78,7 +78,8 @@ Deno.serve(async (req) => {
         .select("id,mensagens,modo").eq("telefone",current.number).maybeSingle();
       if (convError || !conv || !Array.isArray(conv.mensagens))
         return json({error:"Conversa de teste indisponível."},503);
-      if (conv.modo !== "ia") return json({error:"Coloque somente sua conversa em modo IA para testar."},409);
+      // Manual preview does not require changing the conversation from human mode.
+      // No actual message is sent; the current mode remains untouched.
       const last = conv.mensagens.at(-1);
       const age = Date.now()-Date.parse(String(last?.timestamp));
       if (last?.role !== "user" || last.automatica_externa === true || last.media_type ||
@@ -101,7 +102,7 @@ Deno.serve(async (req) => {
         db.from("whatsapp_conversas").select("modo,mensagens").eq("id",conv.id).maybeSingle(),
         db.from("agente_config").select("ativo").maybeSingle(),
       ]);
-      if(latest.error || latestGlobal.error || latestGlobal.data?.ativo !== false || latest.data?.modo !== "ia" ||
+      if(latest.error || latestGlobal.error || latestGlobal.data?.ativo !== false || latest.data?.modo !== conv.modo ||
         JSON.stringify(latest.data?.mensagens) !== JSON.stringify(conv.mensagens))
         return json({error:"A conversa mudou durante o teste; prévia descartada."},409);
       return json({pilotPreview:true,sent:false,createdOrder:false,result});
