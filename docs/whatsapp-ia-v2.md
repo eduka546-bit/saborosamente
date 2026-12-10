@@ -56,3 +56,11 @@ A IA V2 não está ativada. Não usar com clientes reais nesta etapa.
 - Transcrição isolada via gpt-transcribe, português, arquivos até 16 MiB, sem persistência; ainda precisa integrar fluxo autorizado de mídia. Voz de saída ainda não implementada.
 - Testes escritos: 17 do núcleo + 8 dos adaptadores. Não considerar aprovados sem CI concluído.
 - Sem alteração das funções atuais, tabelas, secrets, campanhas ou configuração Meta.
+
+## Piloto individual e laboratório (fase 3)
+- Aba "IA 2.0 • Teste" nas configurações atuais; a aba antiga permanece. Simula vários turnos, mensagens consecutivas, tipo de entrada, voz sugerida, automação externa e modo humano. Não envia mensagens, não gera áudio real e não grava pedidos.
+- A chave geral atual é verificada ANTES do modo por conversa no webhook. Portanto, mudar apenas o contato para modo IA com chave global desligada não habilita a V2.
+- A nova política pura eligiblePilot exige flag dedicada, um número completo e exato da Meta definido no servidor, chave global explicitamente desligada, modo IA da conversa, texto com ID Meta, deduplicação confirmada, ausência de automação externa e lote sem outros remetentes. pilotStillCurrent revalida a política e a revisão da conversa antes de eventual envio.
+- Política testada por 17 casos escritos, mas ainda não conectada ao webhook. Não habilitar chave geral para contornar. A futura ligação exige controle de concorrência persistente, janela de atendimento, registro de envio, cancelamento e validação de texto livre; nenhuma tentativa de entrega incerta será repetida.
+- Não inserir número pessoal em código, GitHub ou configuração pública. O número será selecionado/confirmado pelo administrador e persistido de forma restrita ou configurado via secret no servidor.
+- A aba nova depende da função whatsapp-ia-v2-simulador publicada e da flag de simulação; a função continua desativada por padrão. A IA atual não foi alterada.
