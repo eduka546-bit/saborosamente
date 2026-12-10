@@ -75,6 +75,21 @@ const EMPTY_WHATSAPP_DRAFT: WhatsAppDraft = {
   templateSelecionado: null, templateVariaveis: [], usarTemplate: false,
 };
 
+function telefoneCampanhaNormalizado(valor: unknown) {
+  const d = String(valor ?? "").replace(/\D/g, "");
+  return d.length === 10 || d.length === 11 ? "55" + d : d;
+}
+function cidadeAvisoEntrega(valor: unknown) {
+  const normal = String(valor ?? "").trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const cidades: Record<string,string> = {"sao bento do sul":"São Bento do Sul","sbs":"São Bento do Sul","rio negrinho":"Rio Negrinho","corupa":"Corupá","campo alegre":"Campo Alegre","pien":"Piên","mafra":"Mafra","rio negro":"Rio Negro"};
+  return cidades[normal] || "";
+}
+function primeiroNomeAviso(valor: unknown) {
+  const nome = String(valor ?? "").trim().split(/\s+/)[0] || "";
+  if (!/^[\p{L}][\p{L}'’-]{1,39}$/u.test(nome) || /^(cliente|contato|desconhecido|sem|whatsapp|null|undefined)$/i.test(nome)) return "";
+  return nome;
+}
+type DadosAviso = { telefone: string; nome: string; cidade: string };
 function formatarMoeda(valor: number) {
   return valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
@@ -270,21 +285,23 @@ function AdminCampaignPage() {
   const listaInputRef = useRef<HTMLInputElement>(null);
   const [listaCarregada, setListaCarregada] = useState<string | null>(draftInicial.current.listaCarregada);
   const [listasMultiplas, setListasMultiplas] = useState<string[]>([]);
+  const [dadosAvisosListas, setDadosAvisosListas] = useState<DadosAviso[]>([]);
   const [carregandoMultiplas, setCarregandoMultiplas] = useState(false);
   const carregarMultiplas = async () => {
     if (!listasMultiplas.length || carregandoMultiplas) return;
     setCarregandoMultiplas(true);
     try {
       const grupos = await Promise.all(listasMultiplas.map(async id => {
-        if (id.startsWith("cidade:")) return clientesDinamicos.filter(c => c.cidade === id.slice(7) && c.marketing_autorizado).map(c => c.telefone);
-        return (await buscarContatosLista(id)).map(c => c.telefone);
+        if (id.startsWith("cidade:")) return clientesDinamicos.filter(c => c.cidade === id.slice(7) && c.marketing_autorizado).map(c => ({telefone: String(c.telefone || ""), nome: String(c.nome || ""), cidade: String(c.cidade || "")}));
+        const lista = listas.find((l: any) => l.id === id);
+        return (await buscarContatosLista(id)).map(c => ({telefone: String(c.telefone || ""), nome: String(c.nome || ""), cidade: cidadeAvisoEntrega(lista?.nome)}));
       }));
       const unicos = new Map<string, string>();
-      for (const telefone of grupos.flat()) {
-        const digitos = String(telefone || "").replace(/\D/g, "");
-        const chave = digitos.length === 10 || digitos.length === 11 ? "55" + digitos : digitos;
+      for (const contato of grupos.flat()) {
+        const chave = telefoneCampanhaNormalizado(contato.telefone);
         if (chave.length >= 12 && chave.length <= 15) unicos.set(chave, chave);
       }
+      setDadosAvisosListas(grupos.flat());
       setContatosEditaveis([...unicos.values()]);
       setListaCarregada(null);
       setMostrarListaCompleta(true);
@@ -299,6 +316,22 @@ function AdminCampaignPage() {
   const [templateSelecionado, setTemplateSelecionado] = useState<any>(draftInicial.current.templateSelecionado);
   const [categoriaCampanha, setCategoriaCampanha] = useState<"MARKETING" | "UTILITY">(draftInicial.current.templateSelecionado?.category === "UTILITY" ? "UTILITY" : "MARKETING");
   const [templateVariaveis, setTemplateVariaveis] = useState<string[]>(draftInicial.current.templateVariaveis);
+  const dadosPorTelefoneAviso = new Map<string, DadosAviso[]>();
+  for (const contato of [...clientesDinamicos, ...dadosAvisosListas]) {
+    const chave = telefoneCampanhaNormalizado(contato.telefone);
+    if (!chave) continue;
+    const grupo = dadosPorTelefoneAviso.get(chave) || [];
+    grupo.push({ telefone: chave, nome: String(contato.nome || ""), cidade: String(contato.cidade || "") });
+    dadosPorTelefoneAviso.set(chave, grupo);
+  }
+  const previaAvisos = [...new Set(contatosEditaveis.map(telefoneCampanhaNormalizado).filter(Boolean))].map(telefone => {
+    const dados = dadosPorTelefoneAviso.get(telefone) || [];
+    const cidades = [...new Set(dados.map(d => cidadeAvisoEntrega(d.cidade)).filter(Boolean))];
+    const nomes = [...new Set(dados.map(d => primeiroNomeAviso(d.nome)).filter(Boolean))];
+    const nome = nomes.length === 1 ? nomes[0] : "";
+    const cidade = cidades.length === 1 ? cidades[0] : "";
+    return { telefone, nome, cidade, motivo: cidades.length > 1 ? "Cidade conflitante" : !cidade ? "Sem cidade confirmada" : "", modelo: nome ? "aviso_entrega_programada" : "aviso_entrega_sem_nome" };
+  });
   const [usarTemplate, setUsarTemplate] = useState(draftInicial.current.usarTemplate);
   const [novoTemplate, setNovoTemplate] = useState({
     name: "",
@@ -1776,6 +1809,28 @@ function AdminCampaignPage() {
               <p className="text-xs mt-1">Estimativa se todos forem entregues e tarifados. A cobrança efetiva é definida pela Meta.</p>
               {categoriaCampanha === "UTILITY" && <p className="text-xs mt-1">Diferença simulada em relação ao marketing: {formatarMoeda(new Set(contatosEditaveis.map(t => t.replace(/\D/g, "")).filter(Boolean)).size * (TARIFA_MARKETING_BR - TARIFA_UTILIDADE_BR))}</p>}
             </div>
+            {categoriaCampanha === "UTILITY" && <div className="rounded-xl border border-blue-200 bg-white p-4 space-y-3">
+              <div><strong className="text-sm">Prévia de personalização dos avisos</strong><p className="text-xs text-gray-500">Simulação com os cadastros disponíveis. Não confirma autorização nem dispara mensagens.</p></div>
+              <div className="grid grid-cols-3 gap-2 text-xs">
+                <div className="rounded-lg bg-green-50 p-2">Com nome<strong className="block text-lg">{previaAvisos.filter(c => c.cidade && c.nome).length}</strong></div>
+                <div className="rounded-lg bg-blue-50 p-2">Sem nome<strong className="block text-lg">{previaAvisos.filter(c => c.cidade && !c.nome).length}</strong></div>
+                <div className="rounded-lg bg-amber-50 p-2">Revisar cidade<strong className="block text-lg">{previaAvisos.filter(c => !c.cidade).length}</strong></div>
+              </div>
+              <div className="space-y-1 text-xs text-gray-600">
+                {["aviso_entrega_programada", "aviso_entrega_sem_nome"].map(nome => {
+                  const modelo = templates.find((t: any) => t.name === nome && t.language === "pt_BR");
+                  return <p key={nome}><strong>{nome}</strong> · {modelo?.status === "APPROVED" && modelo?.category === "UTILITY" ? "Aprovado como Utilidade" : modelo ? modelo.status + " / " + modelo.category : "Não localizado — atualize os templates"}</p>;
+                })}
+              </div>
+              <div className="max-h-56 overflow-auto divide-y text-xs">
+                {previaAvisos.slice(0,100).map(c => <div className="py-2" key={c.telefone}>
+                  <strong>•••• {c.telefone.slice(-4)}</strong> · {c.motivo || (c.nome ? c.nome + " · " + c.cidade : "Sem nome · " + c.cidade)}
+                  {c.cidade && <p className="text-gray-600">{c.nome ? "Olá, " + c.nome + "! Tudo bem?" : "Olá! Tudo bem?"} · {c.modelo} · {c.nome ? "{{1}} = " + c.nome + " | {{2}} = " + c.cidade : "{{1}} = " + c.cidade}</p>}
+                </div>)}
+                {previaAvisos.length > 100 && <p className="py-2 text-gray-500">Exibindo 100 de {previaAvisos.length} destinatários; os totais consideram todos.</p>}
+              </div>
+              <p className="text-xs text-gray-500">Para listas salvas, carregue pelo seletor múltiplo para recuperar os nomes. Nomes conflitantes usam a versão neutra; cidades ausentes ou conflitantes ficam para revisão.</p>
+            </div>}
             {/* Botão de Enviar */}
             <div className="space-y-3 pt-4">
               <Button
