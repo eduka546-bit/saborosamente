@@ -37,6 +37,10 @@ export const Route = createFileRoute("/admin/campanhas")({
 // Tarifa de lista da Meta para template de Marketing entregue a destinatários
 // no Brasil. A cobrança efetiva continua sendo a apurada pela Meta.
 const TARIFA_MARKETING_BR = 0.3217;
+const TARIFA_UTILIDADE_BR = 0.035;
+const tarifaCategoria = (categoria: unknown) => categoria === "UTILITY" ? TARIFA_UTILIDADE_BR : categoria === "MARKETING" ? TARIFA_MARKETING_BR : null;
+const nomeCategoria = (categoria: unknown) => categoria === "UTILITY" ? "Utilidade" : categoria === "MARKETING" ? "Marketing" : "Categoria não registrada";
+const custoCategoria = (quantidade: number, categoria: unknown) => { const tarifa = tarifaCategoria(categoria); return tarifa === null ? "Não disponível" : formatarMoeda(quantidade * tarifa); };
 const WHATSAPP_DRAFT_KEY = "saborosamente:whatsapp-marketing:rascunho:v1";
 const LIMITE_CAMPANHA = 2000;
 const PAGINA_CONTATOS = 1000;
@@ -71,6 +75,21 @@ const EMPTY_WHATSAPP_DRAFT: WhatsAppDraft = {
   templateSelecionado: null, templateVariaveis: [], usarTemplate: false,
 };
 
+function telefoneCampanhaNormalizado(valor: unknown) {
+  const d = String(valor ?? "").replace(/\D/g, "");
+  return d.length === 10 || d.length === 11 ? "55" + d : d;
+}
+function cidadeAvisoEntrega(valor: unknown) {
+  const normal = String(valor ?? "").trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const cidades: Record<string,string> = {"sao bento do sul":"São Bento do Sul","sbs":"São Bento do Sul","rio negrinho":"Rio Negrinho","corupa":"Corupá","campo alegre":"Campo Alegre","pien":"Piên","mafra":"Mafra","rio negro":"Rio Negro"};
+  return cidades[normal] || "";
+}
+function primeiroNomeAviso(valor: unknown) {
+  const nome = String(valor ?? "").trim().split(/\s+/)[0] || "";
+  if (!/^[\p{L}][\p{L}'’-]{1,39}$/u.test(nome) || /^(cliente|contato|desconhecido|sem|whatsapp|null|undefined)$/i.test(nome)) return "";
+  return nome;
+}
+type DadosAviso = { telefone: string; nome: string; cidade: string };
 function formatarMoeda(valor: number) {
   return valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
@@ -265,10 +284,104 @@ function AdminCampaignPage() {
   const [contatosLista, setContatosLista] = useState<any[]>([]);
   const listaInputRef = useRef<HTMLInputElement>(null);
   const [listaCarregada, setListaCarregada] = useState<string | null>(draftInicial.current.listaCarregada);
+  const [listasMultiplas, setListasMultiplas] = useState<string[]>([]);
+  const [dadosAvisosListas, setDadosAvisosListas] = useState<DadosAviso[]>([]);
+  const [carregandoMultiplas, setCarregandoMultiplas] = useState(false);
+  const carregarMultiplas = async () => {
+    if (!listasMultiplas.length || carregandoMultiplas) return;
+    setCarregandoMultiplas(true);
+    try {
+      const grupos = await Promise.all(listasMultiplas.map(async id => {
+        if (id.startsWith("cidade:")) return clientesDinamicos.filter(c => c.cidade === id.slice(7) && c.marketing_autorizado).map(c => ({telefone: String(c.telefone || ""), nome: String(c.nome || ""), cidade: String(c.cidade || "")}));
+        const lista = listas.find((l: any) => l.id === id);
+        return (await buscarContatosLista(id)).map(c => ({telefone: String(c.telefone || ""), nome: String(c.nome || ""), cidade: cidadeAvisoEntrega(lista?.nome)}));
+      }));
+      const unicos = new Map<string, string>();
+      for (const contato of grupos.flat()) {
+        const chave = telefoneCampanhaNormalizado(contato.telefone);
+        if (chave.length >= 12 && chave.length <= 15) unicos.set(chave, chave);
+      }
+      setDadosAvisosListas(grupos.flat());
+      setContatosEditaveis([...unicos.values()]);
+      setListaCarregada(null);
+      setMostrarListaCompleta(true);
+      toast.success(listasMultiplas.length + " listas reunidas · " + unicos.size + " contatos únicos");
+      if (unicos.size > LIMITE_CAMPANHA) toast.warning("Limite de " + LIMITE_CAMPANHA + " contatos por campanha. Reduza a seleção antes de enviar.");
+    } catch {
+      toast.error("Não foi possível carregar todas as listas. A seleção anterior foi preservada.");
+    } finally { setCarregandoMultiplas(false); }
+  };
 
   // Estado para templates
   const [templateSelecionado, setTemplateSelecionado] = useState<any>(draftInicial.current.templateSelecionado);
+  const [categoriaCampanha, setCategoriaCampanha] = useState<"MARKETING" | "UTILITY">(draftInicial.current.templateSelecionado?.category === "UTILITY" ? "UTILITY" : "MARKETING");
+  const [cidadesRotaAviso,setCidadesRotaAviso] = useState<string[]>([]);
+  const [previsaoValidada,setPrevisaoValidada] = useState<any>(null);
+  const [validandoAvisos,setValidandoAvisos] = useState(false);
+  const [rotaConfirmada,setRotaConfirmada] = useState(false);
+  const chavePrevisao = JSON.stringify([contatosEditaveis,cidadesRotaAviso]);
+  const cidadesRotaOpcoes = ["São Bento do Sul","Corupá","Rio Negrinho","Campo Alegre","Piên","Mafra","Rio Negro"];
+  const [anterior,setAnterior] = useState({telefone:"",nome:"",cidade:"",data:"",evidencia:"",solicitacao_especifica:false});
+  const [salvandoAnterior,setSalvandoAnterior] = useState(false);
+  const registrarAnterior = async () => {
+    if(salvandoAnterior||!anterior.solicitacao_especifica) return;
+    setSalvandoAnterior(true);
+    try {
+      const {data,error}=await supabase.functions.invoke("whatsapp-campanha-enviar",{body:{action:"registrar_solicitacao_anterior",solicitacao_anterior:anterior}});
+      if(error||!data?.success) {
+        const detalhe=error?.context instanceof Response?await error.context.json().catch(()=>null):null;
+        throw Error(detalhe?.error||data?.error||error?.message||"Não foi possível registrar.");
+      }
+      toast.success("Solicitação anterior registrada.");
+      setAnterior({telefone:"",nome:"",cidade:"",data:"",evidencia:"",solicitacao_especifica:false});setPrevisaoValidada(null);setRotaConfirmada(false);
+    } catch(e:any){toast.error(e.message);} finally{setSalvandoAnterior(false);}
+  };
+  const consultarAvisos = async () => {
+    if(validandoAvisos) return;
+    setValidandoAvisos(true); setRotaConfirmada(false); setPrevisaoValidada(null);
+    try {
+      const {data,error} = await supabase.functions.invoke("whatsapp-campanha-enviar",{body:{action:"prever_avisos",contatos:contatosEditaveis.filter(t=>t.trim()),cidades:cidadesRotaAviso}});
+      if(error || !data?.success) {
+        const detalhe = error?.context instanceof Response ? await error.context.json().catch(()=>null) : null;
+        throw Error(detalhe?.error || data?.error || error?.message || "Falha ao validar avisos.");
+      }
+      setPrevisaoValidada({...data,chave:chavePrevisao});
+    } catch(e:any){toast.error(e.message);} finally{setValidandoAvisos(false);}
+  };
+  const enviarAvisosValidados = async () => {
+    if(validandoAvisos || !rotaConfirmada || previsaoValidada?.chave!==chavePrevisao || !previsaoValidada?.elegiveis?.length) return;
+    if(!window.confirm("Confirma o envio dos avisos solicitados para "+previsaoValidada.elegiveis.length+" destinatários?")) return;
+    setValidandoAvisos(true);
+    try {
+      const {data,error}=await supabase.functions.invoke("whatsapp-campanha-enviar",{body:{action:"enviar_avisos",contatos:contatosEditaveis.filter(t=>t.trim()),cidades:cidadesRotaAviso,nome_campanha:nomesCampanha,confirmar_rota:true}});
+      if(error || !data?.success) {
+        const detalhe = error?.context instanceof Response ? await error.context.json().catch(()=>null) : null;
+        throw Error(detalhe?.error || data?.error || error?.message || "Falha ao iniciar campanha.");
+      }
+      toast.success("Campanha de avisos iniciada: "+data.total+" destinatários.");
+      setPrevisaoValidada(null);setRotaConfirmada(false);setContatosEditaveis([]);
+      queryClient.invalidateQueries({queryKey:["campanhas-historico"]});
+      if(data.campanha_id) setCampanhaDetalhes(data.campanha_id);
+      setTabAtivo("historico");
+    } catch(e:any){toast.error(e.message);} finally{setValidandoAvisos(false);}
+  };
   const [templateVariaveis, setTemplateVariaveis] = useState<string[]>(draftInicial.current.templateVariaveis);
+  const dadosPorTelefoneAviso = new Map<string, DadosAviso[]>();
+  for (const contato of [...clientesDinamicos, ...dadosAvisosListas]) {
+    const chave = telefoneCampanhaNormalizado(contato.telefone);
+    if (!chave) continue;
+    const grupo = dadosPorTelefoneAviso.get(chave) || [];
+    grupo.push({ telefone: chave, nome: String(contato.nome || ""), cidade: String(contato.cidade || "") });
+    dadosPorTelefoneAviso.set(chave, grupo);
+  }
+  const previaAvisos = [...new Set(contatosEditaveis.map(telefoneCampanhaNormalizado).filter(Boolean))].map(telefone => {
+    const dados = dadosPorTelefoneAviso.get(telefone) || [];
+    const cidades = [...new Set(dados.map(d => cidadeAvisoEntrega(d.cidade)).filter(Boolean))];
+    const nomes = [...new Set(dados.map(d => primeiroNomeAviso(d.nome)).filter(Boolean))];
+    const nome = nomes.length === 1 ? nomes[0] : "";
+    const cidade = cidades.length === 1 ? cidades[0] : "";
+    return { telefone, nome, cidade, motivo: cidades.length > 1 ? "Cidade conflitante" : !cidade ? "Sem cidade confirmada" : "", modelo: nome ? "utilidade_entrega" : "utilidade_sem_nome_entrega" };
+  });
   const [usarTemplate, setUsarTemplate] = useState(draftInicial.current.usarTemplate);
   const [novoTemplate, setNovoTemplate] = useState({
     name: "",
@@ -748,6 +861,11 @@ function AdminCampaignPage() {
         );
       }
 
+      const { data: modelosAtuais, error: erroModelosAtuais } = await supabase.functions.invoke("whatsapp-templates");
+      if (erroModelosAtuais || !Array.isArray(modelosAtuais?.templates)) throw new Error("Não foi possível confirmar a categoria atual do modelo na Meta.");
+      const modeloAtual = modelosAtuais.templates.find((m: any) => m.name === templateSelecionado.name && m.language === templateSelecionado.language);
+      if (!modeloAtual || modeloAtual.status !== "APPROVED" || modeloAtual.category !== categoriaCampanha) throw new Error("O modelo não está aprovado na categoria escolhida. Atualize os templates.");
+      if (categoriaCampanha === "UTILITY") throw new Error("Envio coletivo de utilidade ainda bloqueado: falta validar a autorização específica e o vínculo de cada destinatário com o aviso. Use a prévia para simular custos.");
       if (templateVariaveis.some((variavel) => !variavel.trim())) {
         throw new Error("Preencha todas as variáveis do template antes de enviar");
       }
@@ -764,6 +882,7 @@ function AdminCampaignPage() {
       }
 
       const templateConfig = {
+        category: categoriaCampanha,
         name: templateSelecionado.name as string,
         language: templateSelecionado.language as string,
         variaveis: [...templateVariaveis],
@@ -861,6 +980,7 @@ function AdminCampaignPage() {
           template:
             usarTemplate && templateSelecionado
               ? {
+                  category: categoriaCampanha,
                   name: templateSelecionado.name,
                   language: templateSelecionado.language,
                   variaveis: templateVariaveis,
@@ -1326,12 +1446,32 @@ function AdminCampaignPage() {
                     </span>
                   </div>
 
+                  <div className="grid grid-cols-2 gap-2">
+                    {(["MARKETING", "UTILITY"] as const).map(categoria => (
+                      <button type="button" key={categoria} onClick={() => { if(categoria !== categoriaCampanha) { setCategoriaCampanha(categoria); setTemplateSelecionado(null); setTemplateVariaveis([]); setMensagem(""); } }} className={`rounded-xl border p-3 text-left text-sm ${categoriaCampanha === categoria ? "border-green-600 bg-green-50 text-green-800" : "border-gray-200 text-gray-600"}`}>
+                        <strong>{nomeCategoria(categoria)}</strong>
+                        <span className="block text-xs mt-1">R$ {categoria === "UTILITY" ? "0,035" : "0,3217"} por entrega (referência)</span>
+                      </button>
+                    ))}
+                  </div>
+                  {categoriaCampanha === "UTILITY" && <div className="rounded-xl border border-green-200 bg-green-50/50 p-3 space-y-2">
+                    <p className="text-sm font-semibold text-green-900">Seleção automática de modelos</p>
+                    <p className="text-xs text-gray-600">O sistema escolhe o modelo e preenche nome e cidade para cada destinatário. Não é necessário selecionar um template.</p>
+                    {([{name:"utilidade_entrega",label:"Com nome"},{name:"utilidade_sem_nome_entrega",label:"Sem nome"}]).map(item => {
+                      const modelo = templates.find((t:any)=>t.name===item.name && t.language==="pt_BR");
+                      const aprovado = modelo?.status==="APPROVED" && modelo?.category==="UTILITY";
+                      return <div key={item.name} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-white px-3 py-2 text-xs">
+                        <span><strong>{item.label}</strong><span className="block text-gray-500">{item.name}</span></span>
+                        <span className={aprovado?"text-green-700 font-medium":"text-amber-700"}>{aprovado?"✓ Aprovado":carregandoTemplates?"Consultando...":modelo?"Verificar aprovação":"Busque os templates"}</span>
+                      </div>;
+                    })}
+                  </div>}
                   {/* Dropdown de templates */}
-                  {templates.length > 0 && (
+                  {categoriaCampanha === "MARKETING" && templates.length > 0 && (
                     <select
                       value={templateSelecionado?.name || ""}
                       onChange={(e) => {
-                        const t = templates.find((t: any) => t.name === e.target.value);
+                        const t = templates.find((t: any) => t.name === e.target.value && t.category === categoriaCampanha && t.status === "APPROVED");
                         setTemplateSelecionado(t || null);
                         setTemplateVariaveis(t ? Array(t.numVars).fill("") : []);
                         if (t) setMensagem(t.body);
@@ -1340,7 +1480,7 @@ function AdminCampaignPage() {
                     >
                       <option value="">Selecione um template...</option>
                       {templates
-                        .filter((t: any) => t.status === "APPROVED")
+                        .filter((t: any) => t.status === "APPROVED" && t.category === categoriaCampanha)
                         .map((t: any) => (
                           <option key={t.name} value={t.name}>
                             {t.name} ({t.language}) — {t.status}
@@ -1350,7 +1490,7 @@ function AdminCampaignPage() {
                   )}
 
                   {/* Preview e variáveis do template */}
-                  {templateSelecionado && (
+                  {categoriaCampanha === "MARKETING" && templateSelecionado && (
                     <div className="bg-gray-50 rounded-lg p-4 space-y-3">
                       {templateSelecionado.header && (
                         <p className="text-xs font-bold text-gray-500 uppercase">
@@ -1392,7 +1532,7 @@ function AdminCampaignPage() {
                     </div>
                   )}
 
-                  {!templateSelecionado && templates.length > 0 && (
+                  {categoriaCampanha === "MARKETING" && !templateSelecionado && templates.length > 0 && (
                     <p className="text-xs text-amber-600 bg-amber-50 rounded p-2">
                       ⚠️ Selecione um template para enviar para clientes sem histórico de conversa
                     </p>
@@ -1509,6 +1649,25 @@ function AdminCampaignPage() {
                   </option>
                 ))}
               </select>
+            </div>
+            <div className="rounded-xl border border-green-200 bg-white p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="font-bold text-sm text-gray-800">Combinar listas e cidades</p>
+                  <p className="text-xs text-gray-500">Selecione várias listas e reúna os telefones sem duplicidade.</p>
+                </div>
+                <button type="button" disabled={carregandoMultiplas} onClick={() => setListasMultiplas([])} className="text-xs text-gray-600 underline">Limpar</button>
+              </div>
+              <div className="max-h-64 overflow-y-auto space-y-2">
+                {[...cidadesDinamicas.map(c => ({ id: "cidade:" + c, nome: c + " · cadastro autorizado" })), ...listas.map((l: any) => ({ id: l.id as string, nome: String(l.nome) + " · lista salva" }))].map(item => (
+                  <label key={item.id} className="flex items-center gap-2 rounded-lg border border-gray-100 px-3 py-2 text-sm">
+                    <input type="checkbox" disabled={carregandoMultiplas} checked={listasMultiplas.includes(item.id)} onChange={e => setListasMultiplas(prev => e.target.checked ? [...prev, item.id] : prev.filter(id => id !== item.id))}/>
+                    <span>{item.nome}</span>
+                  </label>
+                ))}
+              </div>
+              <button type="button" disabled={!listasMultiplas.length || carregandoMultiplas} onClick={() => void carregarMultiplas()} className="w-full rounded-lg bg-green-700 text-white py-2 text-sm font-semibold disabled:opacity-50">{carregandoMultiplas ? "Carregando..." : "Carregar " + listasMultiplas.length + " listas selecionadas"}</button>
+              <p className="text-xs text-gray-500">Substitui os destinatários atuais pela união das listas selecionadas. Para Utilidade, somente os destinatários com solicitação específica registrada serão elegíveis.</p>
             </div>
             {/* Info Box - Lista Carregada */}
             {listaCarregada && (
@@ -1704,8 +1863,65 @@ function AdminCampaignPage() {
               )}
             </div>
 
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
+              <strong>Simulação de custo · {nomeCategoria(categoriaCampanha)}</strong>
+              <p className="mt-1">Destinatários únicos: {new Set(contatosEditaveis.map(t => t.replace(/\D/g, "")).filter(Boolean)).size}</p>
+              <p className="text-lg font-bold">{custoCategoria(new Set(contatosEditaveis.map(t => t.replace(/\D/g, "")).filter(Boolean)).size, categoriaCampanha)}</p>
+              <p className="text-xs mt-1">Estimativa se todos forem entregues e tarifados. A cobrança efetiva é definida pela Meta.</p>
+              {categoriaCampanha === "UTILITY" && <p className="text-xs mt-1">Diferença simulada em relação ao marketing: {formatarMoeda(new Set(contatosEditaveis.map(t => t.replace(/\D/g, "")).filter(Boolean)).size * (TARIFA_MARKETING_BR - TARIFA_UTILIDADE_BR))}</p>}
+            </div>
+            {categoriaCampanha === "UTILITY" && <div className="rounded-xl border border-blue-200 bg-white p-4 space-y-3">
+              <div><strong className="text-sm">Prévia de personalização dos avisos</strong><p className="text-xs text-gray-500">Simulação com os cadastros disponíveis. Não confirma autorização nem dispara mensagens.</p></div>
+              <div className="grid grid-cols-3 gap-2 text-xs">
+                <div className="rounded-lg bg-green-50 p-2">Com nome<strong className="block text-lg">{previaAvisos.filter(c => c.cidade && c.nome).length}</strong></div>
+                <div className="rounded-lg bg-blue-50 p-2">Sem nome<strong className="block text-lg">{previaAvisos.filter(c => c.cidade && !c.nome).length}</strong></div>
+                <div className="rounded-lg bg-amber-50 p-2">Revisar cidade<strong className="block text-lg">{previaAvisos.filter(c => !c.cidade).length}</strong></div>
+              </div>
+              <div className="space-y-1 text-xs text-gray-600">
+                {["utilidade_entrega", "utilidade_sem_nome_entrega"].map(nome => {
+                  const modelo = templates.find((t: any) => t.name === nome && t.language === "pt_BR");
+                  return <p key={nome}><strong>{nome}</strong> · {modelo?.status === "APPROVED" && modelo?.category === "UTILITY" ? "Aprovado como Utilidade" : modelo ? modelo.status + " / " + modelo.category : "Não localizado — atualize os templates"}</p>;
+                })}
+              </div>
+              <div className="max-h-56 overflow-auto divide-y text-xs">
+                {previaAvisos.slice(0,100).map(c => <div className="py-2" key={c.telefone}>
+                  <strong>•••• {c.telefone.slice(-4)}</strong> · {c.motivo || (c.nome ? c.nome + " · " + c.cidade : "Sem nome · " + c.cidade)}
+                  {c.cidade && <p className="text-gray-600">{c.nome ? "Olá, " + c.nome + "! Tudo bem?" : "Olá! Tudo bem?"} · {c.modelo} · {c.nome ? "{{1}} = " + c.nome + " | {{2}} = " + c.cidade : "{{1}} = " + c.cidade}</p>}
+                </div>)}
+                {previaAvisos.length > 100 && <p className="py-2 text-gray-500">Exibindo 100 de {previaAvisos.length} destinatários; os totais consideram todos.</p>}
+              </div>
+              <p className="text-xs text-gray-500">Para listas salvas, carregue pelo seletor múltiplo para recuperar os nomes. Nomes conflitantes usam a versão neutra; cidades ausentes ou conflitantes ficam para revisão.</p>
+            </div>}
+            {categoriaCampanha === "UTILITY" && <div className="rounded-xl border border-green-200 p-4 space-y-3">
+              <h3 className="font-bold text-sm">Validar e enviar avisos de entrega</h3>
+              <details className="rounded-lg border border-gray-200 p-3">
+                <summary className="cursor-pointer text-sm font-medium">Aproveitar solicitação documentada do WhatsApp anterior</summary>
+                <p className="mt-2 text-xs text-gray-600">Registre apenas solicitações de avisos de entrega que o cliente realmente fez. A autorização genérica de marketing não equivale a essa solicitação. Não sobrescreve cancelamentos.</p>
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  <label className="text-xs">Telefone<Input value={anterior.telefone} onChange={e=>setAnterior(a=>({...a,telefone:e.target.value}))} placeholder="DDD + número"/></label>
+                  <label className="text-xs">Nome (opcional)<Input value={anterior.nome} onChange={e=>setAnterior(a=>({...a,nome:e.target.value}))}/></label>
+                  <label className="text-xs">Cidade<select className="w-full border rounded-md p-2" value={anterior.cidade} onChange={e=>setAnterior(a=>({...a,cidade:e.target.value}))}><option value="">Selecione</option>{cidadesRotaOpcoes.map(c=><option key={c}>{c}</option>)}</select></label>
+                  <label className="text-xs">Data da solicitação<Input type="date" value={anterior.data} onChange={e=>setAnterior(a=>({...a,data:e.target.value}))}/></label>
+                </div>
+                <label className="block mt-2 text-xs">Referência verificável (ex.: ID da mensagem ou registro da conversa)<Input value={anterior.evidencia} onChange={e=>setAnterior(a=>({...a,evidencia:e.target.value}))}/></label>
+                <label className="flex items-start gap-2 mt-2 text-xs"><input type="checkbox" checked={anterior.solicitacao_especifica} onChange={e=>setAnterior(a=>({...a,solicitacao_especifica:e.target.checked}))}/>Conferi o registro: o cliente solicitou especificamente avisos de entrega nesta cidade e não revogou a autorização.</label>
+                <Button type="button" variant="outline" className="mt-2" disabled={salvandoAnterior||!anterior.telefone||!anterior.cidade||!anterior.data||anterior.evidencia.trim().length<12||!anterior.solicitacao_especifica} onClick={()=>void registrarAnterior()}>Registrar solicitação anterior</Button>
+              </details>
+              <p className="text-xs text-gray-600">Selecione as cidades que terão entregas amanhã. A fila será montada apenas com números inscritos, sem descadastro, usando a cidade e o nome registrados na solicitação. A agenda semanal será conferida pelo servidor.</p>
+              <div className="grid gap-2 sm:grid-cols-2">{cidadesRotaOpcoes.map(c=> <label key={c} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cidadesRotaAviso.includes(c)} disabled={validandoAvisos} onChange={e=>{setRotaConfirmada(false);setCidadesRotaAviso(old=>e.target.checked?[...old,c]:old.filter(x=>x!==c));}}/>{c}</label>)}</div>
+              <Button type="button" variant="outline" disabled={validandoAvisos||!cidadesRotaAviso.length||!contatosEditaveis.length||contatosEditaveis.length>LIMITE_CAMPANHA} onClick={()=>void consultarAvisos()}>{validandoAvisos?"Consultando...":"Validar destinatários e modelos na Meta"}</Button>
+              {previsaoValidada?.chave===chavePrevisao && <div className="space-y-3">
+                <p className="text-sm font-bold">{previsaoValidada.elegiveis.length} elegíveis · {previsaoValidada.excluidos} excluídos</p>
+                <p className="text-xs">Entrega: {previsaoValidada.data_entrega} · {previsaoValidada.cidades.join(", ")||"Nenhuma cidade na rota"}</p>
+                <p className="text-sm">Custo estimado dos elegíveis: {custoCategoria(previsaoValidada.elegiveis.length,"UTILITY")}</p>
+                <div className="max-h-48 overflow-y-auto text-xs divide-y">{previsaoValidada.elegiveis.slice(0,100).map((c:any)=><p className="py-1" key={c.telefone}>•••• {c.telefone.slice(-4)} · {c.nome||"Sem nome"} · {c.cidade} · {c.modelo}</p>)}</div>
+                {!previsaoValidada.elegiveis.length && <p className="rounded-lg bg-amber-50 p-2 text-xs">Nenhuma solicitação específica elegível registrada. Os contatos podem solicitar pelo WhatsApp escrevendo QUERO AVISOS DE ENTREGA EM seguido da cidade. Autorizações anteriores precisam ser documentadas antes de serem aproveitadas.</p>}
+                <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={rotaConfirmada} disabled={!previsaoValidada.elegiveis.length||validandoAvisos||previsaoValidada.cidades.length!==cidadesRotaAviso.length} onChange={e=>setRotaConfirmada(e.target.checked)}/>Confirmo que haverá entrega amanhã nas cidades selecionadas.</label>
+                <Button type="button" disabled={validandoAvisos||!rotaConfirmada||!previsaoValidada.elegiveis.length} onClick={()=>void enviarAvisosValidados()}>Enviar {previsaoValidada.elegiveis.length} avisos validados</Button>
+              </div>}
+            </div>}
             {/* Botão de Enviar */}
-            <div className="space-y-3 pt-4">
+            {categoriaCampanha === "MARKETING" && <div className="space-y-3 pt-4">
               <Button
                 onClick={() => handleEnviar(contatosEditaveis.filter((t) => t.trim()))}
                 disabled={
@@ -1728,7 +1944,7 @@ function AdminCampaignPage() {
                   </>
                 )}
               </Button>
-            </div>
+            </div>}
           </div>
 
           {/* Preview Lateral */}
@@ -2563,22 +2779,20 @@ function AdminCampaignPage() {
                     <div className="flex items-center gap-2 font-semibold">
                       <CircleDollarSign size={16} />
                       Estimativa Meta:{" "}
-                      {formatarMoeda(
-                        entreguesDetalhes * TARIFA_MARKETING_BR,
-                      )}
+                      {custoCategoria(entreguesDetalhes, campanhas.find((c: any) => c.id === campanhaDetalhes)?.template_config?.category)}
                     </div>
                     <p className="mt-1 text-xs text-emerald-700">
-                      Template Marketing no Brasil: {formatarMoeda(TARIFA_MARKETING_BR)} por
-                      mensagem entregue. A fatura da Meta é o valor final.
+                      {nomeCategoria(campanhas.find((c: any) => c.id === campanhaDetalhes)?.template_config?.category)} · estimativa pelas entregas confirmadas e categoria registrada no envio. A fatura da Meta é o valor final.
                     </p>
                   </div>
 
                   {/* Lista de envios */}
-                  <div className="max-h-64 overflow-y-auto space-y-1">
+                  <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-gray-600"><strong>{enviosCampanha.length} registros</strong> · {enviosCampanha.filter((e:any)=>e.status==="pendente").length} pendentes · {enviosCampanha.filter((e:any)=>e.status==="falhou").length} falhas · {enviosCampanha.filter((e:any)=>e.status==="bloqueado").length} bloqueados</div>
+                  <div className="max-h-[32rem] overflow-y-auto space-y-2">
                     {enviosCampanha.map((envio: any, idx: number) => (
                       <div
                         key={envio.id || idx}
-                        className={`flex items-center justify-between px-3 py-2 rounded text-sm ${
+                        className={`flex flex-wrap items-start justify-between gap-2 px-3 py-2 rounded text-sm ${
                           envio.status === "enviado"
                             ? "bg-green-50"
                             : envio.status === "falhou"
@@ -2588,8 +2802,11 @@ function AdminCampaignPage() {
                                 : "bg-gray-50"
                         }`}
                       >
-                        <div className="flex items-center gap-2">
+                        <div className="min-w-0 flex-1 space-y-1">
                           <span className="text-xs font-mono text-gray-600">{envio.telefone}</span>
+                          {envio.cidade_utilidade && <p className="text-xs text-gray-700">{envio.nome_utilidade|| (envio.modelo_utilidade==="utilidade_sem_nome_entrega"?"Sem nome":"")} · {envio.cidade_utilidade} · <span className="text-gray-500">{envio.modelo_utilidade==="utilidade_sem_nome_entrega"?"Modelo sem nome":"Modelo com nome"}</span></p>}
+                          {envio.mensagem_personalizada ? <details className="text-xs"><summary className="cursor-pointer font-medium text-green-800">{["enviado","entregue","lido"].includes(envio.status)?"Ver mensagem enviada":"Ver mensagem da tentativa"}</summary><div className="mt-2 rounded-lg border bg-white p-3 whitespace-pre-wrap break-words">{envio.mensagem_personalizada}{Array.isArray(envio.botoes_personalizados)&&envio.botoes_personalizados.map((b:any,i:number)=><div key={i} className="mt-2 rounded border px-2 py-1 text-center text-green-700 font-medium">{b.text}</div>)}</div></details> : envio.cidade_utilidade && <p className="text-[11px] text-gray-500">{envio.status==="pendente"?"O texto individual será registrado na tentativa de envio.":"Conteúdo individual não registrado nesta tentativa antiga."}</p>}
+                          {envio.erro_mensagem && <p className="text-xs break-words text-red-700">{envio.erro_mensagem}</p>}
                         </div>
                         <div className="flex items-center gap-2">
                           {envio.status === "enviado" && (
@@ -2612,6 +2829,7 @@ function AdminCampaignPage() {
                           {envio.status === "pendente" && (
                             <span className="text-xs font-bold text-yellow-600">⏳ Pendente</span>
                           )}
+                          {envio.status === "bloqueado" && <span className="text-xs font-bold text-gray-700">Bloqueado</span>}
                           {envio.enviado_em && (
                             <span className="text-xs text-gray-400">
                               {new Date(envio.enviado_em).toLocaleTimeString("pt-BR", {
@@ -2662,10 +2880,10 @@ function AdminCampaignPage() {
                         className="font-medium text-emerald-700"
                         title="Estimativa baseada somente nas entregas confirmadas. Pode ser inferior à cobrança da Meta quando não há recibos; a fatura oficial é a referência."
                       >
-                        💰 Entregas confirmadas:{" "}
+                        💰 {nomeCategoria(campanha.template_config?.category)} · Entregas confirmadas:{" "}
                         {campanha.resumo?.sem_id_meta > 0 || !campanha.template_name
                           ? "custo indisponível (histórico antigo)"
-                          : formatarMoeda(Number(campanha.resumo?.entregues ?? 0) * TARIFA_MARKETING_BR)}
+                          : custoCategoria(Number(campanha.resumo?.entregues ?? 0), campanha.template_config?.category)}
                       </span>
                       {Number(campanha.resumo?.falhas ?? campanha.contatos_falhados) > 0 && (
                         <span className="text-red-600">
@@ -2787,7 +3005,7 @@ function AdminCampaignPage() {
                       <button type="button" disabled={Boolean(campanhaAcaoId || midiaTrocandoId)}
                         onClick={() => administrarCampanha(campanha, "reincluir_falhas")}
                         className="px-3 py-1 rounded text-xs font-bold border border-orange-300 text-orange-700 bg-orange-50 hover:bg-orange-100 disabled:opacity-50">
-                        ↻ Reincluir falhas
+                        {campanha.template_config?.aviso_entrega ? "↻ Reincluir falhas de pagamento" : "↻ Reincluir falhas"}
                       </button>
                     )}
                     {["rascunho", "enviando", "pausada", "erro"].includes(campanha.status) && (
@@ -2811,6 +3029,18 @@ function AdminCampaignPage() {
                       <button
                         onClick={async () => {
                           try {
+                            if(campanha.template_config?.aviso_entrega===true) {
+                              if(!window.confirm("Confirma que o pagamento foi regularizado e as entregas continuam previstas para amanhã? Somente destinatários pendentes serão retomados.")) return;
+                              const {data:retorno,error}=await supabase.functions.invoke("whatsapp-campanha-enviar",{body:{action:"retomar_avisos",campanha_id:campanha.id,confirmar_rota:true}});
+                              if(error || !retorno?.success) {
+                                const detalhe=error?.context instanceof Response?await error.context.json().catch(()=>null):null;
+                                throw Error(detalhe?.error||retorno?.error||error?.message||"Falha ao retomar.");
+                              }
+                              setCampanhaDetalhes(campanha.id);
+                              queryClient.invalidateQueries({queryKey:["campanhas-historico"]});
+                              toast.success("Retomada iniciada. Acompanhe o histórico.");
+                              return;
+                            }
                             // Busca os contatos ainda pendentes desta campanha
                             const { data: pendentes } = await supabase
                               .from("campanhas_whatsapp_envios")

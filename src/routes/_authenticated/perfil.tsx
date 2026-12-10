@@ -102,6 +102,38 @@ function PerfilPage() {
   const { taxas } = useCart();
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<any>(null);
+  const cidadesAviso = ["São Bento do Sul","Rio Negrinho","Corupá","Campo Alegre","Piên","Mafra","Rio Negro"];
+  const [cidadeAviso, setCidadeAviso] = useState("");
+  const [avisoAtivo, setAvisoAtivo] = useState(false);
+  const [salvandoAviso, setSalvandoAviso] = useState(false);
+  const [carregandoAviso, setCarregandoAviso] = useState(true);
+  const [erroAviso, setErroAviso] = useState(false);
+  useEffect(() => {
+    let montado = true;
+    setCarregandoAviso(true);
+    void (async () => {
+      try {
+        const {data,error} = await (supabase as any).from("whatsapp_avisos_entrega_preferencias").select("cidade,ativo").eq("user_id",session.user.id).maybeSingle();
+        if (!montado) return;
+        if(error) {setErroAviso(true); return;}
+        setErroAviso(false);
+        setCidadeAviso(data?.cidade || "");
+        setAvisoAtivo(data?.ativo === true);
+      } catch { if(montado) setErroAviso(true); }
+      finally { if(montado) setCarregandoAviso(false); }
+    })();
+    return () => { montado = false; };
+  }, [session.user.id]);
+  const salvarAvisoEntrega = async () => {
+    if (!cidadesAviso.includes(cidadeAviso) || salvandoAviso || carregandoAviso || erroAviso) return;
+    setSalvandoAviso(true);
+    try {
+      const {error} = await (supabase as any).from("whatsapp_avisos_entrega_preferencias").upsert({user_id:session.user.id,cidade:cidadeAviso,ativo:avisoAtivo},{onConflict:"user_id"});
+      if(error) throw error;
+      toast.success(avisoAtivo ? "Preferência de avisos de entrega registrada." : "Avisos de entrega desativados.");
+    } catch {toast.error("Não foi possível salvar sua preferência.");}
+    finally {setSalvandoAviso(false);}
+  };
   const [addresses, setAddresses] = useState<any[]>([]);
   const [isAddingAddress, setIsAddingAddress] = useState(false);
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -475,6 +507,7 @@ function PerfilPage() {
           ["cashback", "Cashback"],
           ["indicacao", "Indique e Ganhe"],
           ["enderecos", "Endereços"],
+          ["avisos-entrega", "Avisos de entrega"],
         ].map(([id, label]) => (
           <a
             key={id}
@@ -565,6 +598,36 @@ function PerfilPage() {
         </Card>
 
         <div className="space-y-12">
+          <section id="avisos-entrega" className="scroll-mt-28">
+            <Card>
+              <CardHeader>
+                <CardTitle>Avisos de entrega pelo WhatsApp</CardTitle>
+                <CardDescription>Solicite informações sobre as próximas entregas da SaborosaMente na sua cidade. Esta preferência é opcional e independente de ofertas e promoções.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {carregandoAviso ? <p className="text-sm text-muted-foreground">Consultando preferência...</p> : erroAviso ? <p className="text-sm text-red-700">Não foi possível carregar sua preferência. Atualize a página para tentar novamente.</p> : <>
+                  <div className="space-y-2">
+                    <Label htmlFor="cidade-aviso">Cidade para receber os avisos</Label>
+                    <select id="cidade-aviso" value={cidadeAviso} onChange={e => setCidadeAviso(e.target.value)} disabled={salvandoAviso} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+                      <option value="">Selecione a cidade</option>
+                      {cidadesAviso.map(cidade => <option key={cidade}>{cidade}</option>)}
+                    </select>
+                  </div>
+                  <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
+                    <input type="checkbox" className="mt-1" checked={avisoAtivo} onChange={e => setAvisoAtivo(e.target.checked)} disabled={salvandoAviso}/>
+                    <span>Solicito receber avisos das próximas entregas da SaborosaMente na cidade selecionada pelo WhatsApp. Posso cancelar a qualquer momento.</span>
+                  </label>
+                  <Button type="button" onClick={() => void salvarAvisoEntrega()} disabled={salvandoAviso || !cidadeAviso}>{salvandoAviso ? "Salvando..." : "Salvar preferência"}</Button>
+                  <p className="text-xs text-muted-foreground">Para confirmar o número que receberá os avisos, envie a solicitação pelo seu próprio WhatsApp. O cadastro no site por si só não habilita o disparo.</p>
+                  <div className="flex flex-wrap gap-3">
+                    {avisoAtivo && cidadesAviso.includes(cidadeAviso) && <a className="text-sm font-semibold text-primary underline" href={"https://wa.me/5547991607757?text="+encodeURIComponent("QUERO AVISOS DE ENTREGA EM "+cidadeAviso)} target="_blank" rel="noopener noreferrer">Confirmar pelo WhatsApp</a>}
+                    <a className="text-sm font-semibold text-primary underline" href={"https://wa.me/5547991607757?text="+encodeURIComponent("CANCELAR AVISOS")} target="_blank" rel="noopener noreferrer">Cancelar avisos no WhatsApp</a>
+                  </div>
+                  <p className="text-xs text-muted-foreground">O cancelamento no WhatsApp interrompe os avisos enviados ao número confirmado. Não altera as notificações dos seus pedidos.</p>
+                </>}
+              </CardContent>
+            </Card>
+          </section>
           {/* Meus Favoritos */}
           <section id="favoritos" className="scroll-mt-28 space-y-4">
             <div className="flex items-center justify-between gap-3">

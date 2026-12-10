@@ -1548,8 +1548,8 @@ function ChatView({ conversa, dark, onBack, onToggleModo, iaAtiva, business }: a
       const telefones = [...new Set([String(conversa.telefone ?? ""), telefoneNormalizado])].filter(Boolean);
       const { data, error } = await supabase
         .from("campanhas_whatsapp_envios")
-        .select("campanha_id, status, enviado_em, created_at")
-        .in("telefone", telefones)
+        .select("campanha_id, status, enviado_em, created_at, mensagem_personalizada, meta_message_id")
+        .in("telefone", [...new Set(telefones.flatMap(t=>{const d=t.replace(/\D/g,"");const local=d.startsWith("55")&&[12,13].includes(d.length)?d.slice(2):d;return [t,d,local,"55"+local].filter(Boolean)}))])
         .order("enviado_em", { ascending: true });
       if (error) throw error;
       return data ?? [];
@@ -1564,7 +1564,7 @@ function ChatView({ conversa, dark, onBack, onToggleModo, iaAtiva, business }: a
     queryFn: async () => {
       const { data, error } = await supabase
         .from("campanhas_whatsapp")
-        .select("id, nome, mensagem")
+        .select("id, nome, mensagem, template_config")
         .in("id", idsCampanhas);
       if (error) throw error;
       return data ?? [];
@@ -1587,6 +1587,7 @@ function ChatView({ conversa, dark, onBack, onToggleModo, iaAtiva, business }: a
     const campanha = campanhasPorId.get(msg.campaign_id);
     return {
       ...msg,
+      content: enviosValidos.find(e=>e.campanha_id===msg.campaign_id)?.mensagem_personalizada || msg.content,
       campaignName: campanha?.nome ?? msg.campaign_name ?? "Campanha",
       deliveryStatus: statusPorCampanha.get(msg.campaign_id) ?? msg.deliveryStatus ?? "enviado",
     };
@@ -1598,7 +1599,9 @@ function ChatView({ conversa, dark, onBack, onToggleModo, iaAtiva, business }: a
       if (!campanha) return null;
       return {
         role: "assistant",
-        content: campanha.mensagem,
+        content: envio.mensagem_personalizada || (campanha.template_config?.aviso_entrega ? "Aviso de entrega — texto individual não registrado nesta tentativa antiga." : campanha.mensagem),
+        whatsapp_message_id: envio.meta_message_id || undefined,
+        campaign_id: envio.campanha_id,
         timestamp: envio.enviado_em ?? envio.created_at,
         campaignName: campanha.nome || "Campanha",
         deliveryStatus: envio.status,
@@ -2360,7 +2363,7 @@ function AdminAgentePage() {
   const [activeId, setActiveIdState] = useState<string | null>(()=>lerEstadoWhatsApp("sm:wa:active",null));
   const setActiveId = (id: string | null) => { salvarEstadoWhatsApp("sm:wa:active",id);setActiveIdState(id); };
   const [showConfig, setShowConfig] = useState(false);
-  const [filterModo, setFilterModo] = useState<"todos" | "pendentes" | "respondidas" | "ia" | "humano" | "campanhas" | "nao_lidas" | "arquivadas" | "finalizadas" | "vencendo" | "lembretes" | "prepedidos">("todos");
+  const [filterModo, setFilterModo] = useState<"todos" | "pendentes" | "respondidas" | "ia" | "humano" | "campanhas" | "nao_lidas" | "arquivadas" | "finalizadas" | "vencendo" | "lembretes" | "prepedidos" | "acompanhamento">("todos");
   const [etiquetaFiltro, setEtiquetaFiltro] = useState("");
   const [cidadeFiltro, setCidadeFiltro] = useState("todas");
   const [showNovaConversa, setShowNovaConversa] = useState(false);
@@ -2448,8 +2451,9 @@ function AdminAgentePage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("campanhas_whatsapp_envios")
-        .select("id, campanha_id, telefone, status, enviado_em, created_at")
-        .order("enviado_em", { ascending: false })
+        .select("id, campanha_id, telefone, status, enviado_em, created_at, cidade_utilidade, nome_utilidade")
+        .in("status",["enviado","entregue","lido"])
+        .order("enviado_em", { ascending: false, nullsFirst:false })
         .limit(2000);
       if (error) throw error;
       return data ?? [];
@@ -2560,12 +2564,12 @@ function AdminAgentePage() {
 
   const precisaResponder = (conversa: any) => {
     const msgs = Array.isArray(conversa?.mensagens) ? conversa.mensagens : [];
-    const ultima = [...msgs].reverse().find((m: any) => m?.role !== "system");
+    const ultima = [...msgs].reverse().find((m: any) => (m?.role==="user"||m?.role==="assistant")&&!m?.campaign_id);
     return ultima?.role === "user";
   };
   const foiRespondida = (conversa: any) => {
     const msgs = Array.isArray(conversa?.mensagens) ? conversa.mensagens : [];
-    const uteis = msgs.filter((m: any) => m?.role !== "system");
+    const uteis = msgs.filter((m: any) => (m?.role==="user"||m?.role==="assistant")&&!m?.campaign_id);
     const ultimoCliente = uteis.map((m: any) => m?.role).lastIndexOf("user");
     if (ultimoCliente < 0) return false;
     const ultima = uteis.at(-1);
@@ -2587,6 +2591,23 @@ function AdminAgentePage() {
   const vencendo = (c: any) => { const msgs = Array.isArray(c.mensagens) ? c.mensagens : []; const ts = Math.max(0, ...msgs.filter((m: any) => m?.role === "user").map((m: any) => Date.parse(String(m.timestamp || ""))).filter(Number.isFinite)); const restante = ts + 86400000 - relogioFila; return ts > 0 && restante > 0 && restante <= 3600000; };
   const lembretePendente = (c: any) => Boolean(business.mapa.get(c.id)?.lembrete_em);
   const temPrepedido = (c: any) => !!c.pedido_em_andamento && typeof c.pedido_em_andamento === "object" && Object.keys(c.pedido_em_andamento).length > 0;
+  // Fila interna: não cria nem envia mensagens automaticamente.
+  const acompanhamento = (c:any) => {
+    if (c.somenteCampanha || business.mapa.get(c.id)?.arquivada || finalizada(c)) return null;
+    const msgs=(Array.isArray(c.mensagens)?c.mensagens:[]).filter((m:any)=>(m?.role==="user"||m?.role==="assistant")&&!m?.campaign_id);
+    if(!msgs.some((m:any)=>m.role==="user")) return null;
+    const ultimo=msgs.at(-1);
+    const esperaEquipe=ultimo?.role==="user";
+    if(!esperaEquipe && !temPrepedido(c)) return null;
+    const ultimaResposta=msgs.map((m:any)=>m.role).lastIndexOf("assistant");
+    const origem=esperaEquipe?msgs.slice(ultimaResposta+1).find((m:any)=>m.role==="user"):ultimo;
+    const inicio=Date.parse(String(origem?.timestamp??""));
+    if(!Number.isFinite(inicio)) return null;
+    const minutos=Math.floor((relogioFila-inicio)/60000);
+    if(minutos<30) return null;
+    return {minutos,prioridade:minutos>=1080?3:minutos>=120?2:1,esperaEquipe};
+  };
+  const acompanhamentosCount=conversasAtendimento.filter(c=>acompanhamento(c)!==null).length;
   const humanasCount = conversasAtendimento.filter((c) => (!config?.ativo || c.modo === "humano") && temMensagemDoCliente(c)).length;
   const pendentesCount = conversasAtendimento.filter(c => !business.mapa.get(c.id)?.arquivada && !finalizada(c) && precisaResponder(c)).length;
   const respondidasCount = (conversas as any[]).filter(foiRespondida).length;
@@ -2631,13 +2652,13 @@ function AdminAgentePage() {
     .map((envio) => ({
       id: `campanha-${envio.id}`,
       telefone: envio.telefone,
-      nome: nomesPorTelefone.get(String(envio.telefone ?? "").replace(/\D/g, "")) || envio.telefone,
+      nome: envio.nome_utilidade || nomesPorTelefone.get(String(envio.telefone ?? "").replace(/\D/g, "")) || envio.telefone,
       mensagens: [],
       ultima_msg: envio.enviado_em ?? envio.created_at,
       modo: "campanha",
       somenteCampanha: true,
       statusCampanha: envio.status,
-      cidade: cidadesPorTelefone.get(String(envio.telefone ?? "").replace(/\D/g, "")) || "Sem cidade",
+      cidade: envio.cidade_utilidade || cidadesPorTelefone.get(String(envio.telefone ?? "").replace(/\D/g, "")) || "Sem cidade",
     }));
 
   const itensDaLista = filterModo === "campanhas" ? campanhasSemResposta : conversasAtendimento;
@@ -2651,6 +2672,7 @@ function AdminAgentePage() {
        filterModo === "finalizadas" ? finalizada(c) :
        filterModo === "vencendo" ? !finalizada(c) && vencendo(c) :
        filterModo === "lembretes" ? lembretePendente(c) :
+       filterModo === "acompanhamento" ? acompanhamento(c)!==null :
        filterModo === "prepedidos" ? temPrepedido(c) :
        filterModo === "pendentes" ? !finalizada(c) && precisaResponder(c) :
        filterModo === "respondidas" ? foiRespondida(c) :
@@ -2670,6 +2692,7 @@ function AdminAgentePage() {
   }).sort((a: any, b: any) => {
     const aPin = business.mapa.get(a.id)?.fixada ? 1 : 0;
     const bPin = business.mapa.get(b.id)?.fixada ? 1 : 0;
+    if(filterModo==="acompanhamento") return (acompanhamento(b)?.minutos??0)-(acompanhamento(a)?.minutos??0);
     if (aPin !== bPin) return bPin - aPin;
     return new Date(b.ultima_msg || 0).getTime() - new Date(a.ultima_msg || 0).getTime();
   });
@@ -2831,7 +2854,7 @@ function AdminAgentePage() {
 
         {/* Filtros */}
         <div className="flex gap-1.5 px-3 py-1.5 shrink-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {(["todos", "nao_lidas", "pendentes", "respondidas", "vencendo", "prepedidos", "lembretes", "finalizadas", "humano", "ia", "campanhas", "arquivadas"] as const).map((f) => (
+          {(["todos", "nao_lidas", "pendentes", "respondidas", "acompanhamento", "vencendo", "prepedidos", "lembretes", "finalizadas", "humano", "ia", "campanhas", "arquivadas"] as const).map((f) => (
             <button
               key={f}
               onClick={() => setFilterModo(f)}
@@ -2845,7 +2868,7 @@ function AdminAgentePage() {
                     : "bg-white border-[#e9edef] text-[#667781] hover:bg-[#f5f6f6]"
               }`}
             >
-              {f === "finalizadas" ? "Finalizadas" : f === "vencendo" ? "Vencendo em 1h" : f === "prepedidos" ? "Pré-pedidos" : f === "lembretes" ? "Lembretes" : f === "nao_lidas"
+              {f === "acompanhamento" ? `Acompanhar (${acompanhamentosCount})` : f === "finalizadas" ? "Finalizadas" : f === "vencendo" ? "Vencendo em 1h" : f === "prepedidos" ? "Pré-pedidos" : f === "lembretes" ? "Lembretes" : f === "nao_lidas"
                 ? "Não lidas (" + naoLidasCount + ")"
                 : f === "arquivadas"
                   ? "Arquivadas (" + arquivadasCount + ")"
@@ -2902,7 +2925,8 @@ function AdminAgentePage() {
               const isCampanha = c.somenteCampanha === true;
               const lastMsg = c.mensagens?.at(-1);
               const pendente = !isCampanha && !finalizada(c) && precisaResponder(c);
-              const uteisFila = (Array.isArray(c.mensagens) ? c.mensagens : []).filter((m: any) => m?.role === "user" || m?.role === "assistant");
+              const prioridadeFila=acompanhamento(c);
+              const uteisFila = (Array.isArray(c.mensagens) ? c.mensagens : []).filter((m: any) => (m?.role === "user" || m?.role === "assistant")&&!m?.campaign_id);
               const ultimoClienteFila = [...uteisFila].reverse().find((m: any) => m.role === "user");
               const timestampFila = Date.parse(String(ultimoClienteFila?.timestamp ?? ""));
               const janelaFila = Number.isFinite(timestampFila) ? timestampFila + 86400000 - relogioFila : null;
@@ -2961,6 +2985,7 @@ function AdminAgentePage() {
                     <div className="mt-1 flex flex-wrap items-center gap-1">
                       {!isCampanha && finalizada(c) && <span className="text-[10px] font-semibold text-[#00a884]">Finalizada</span>}
                       {!isCampanha && lembretePendente(c) && <span className="text-[10px] font-semibold text-amber-600">Lembrete</span>}
+                      {prioridadeFila && <span title={prioridadeFila.esperaEquipe?"Cliente aguardando atendimento":"Pré-pedido aguardando cliente; revisar antes de enviar qualquer mensagem"} className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${prioridadeFila.prioridade===3?"bg-red-500/15 text-red-500":prioridadeFila.prioridade===2?"bg-orange-500/15 text-orange-500":"bg-amber-500/15 text-amber-600"}`}>{prioridadeFila.esperaEquipe?"Responder":"Revisar pré-pedido"} · {prioridadeFila.prioridade===3?"18h+":prioridadeFila.prioridade===2?"2h+":"30min+"}</span>}
                       {pendente && esperaFila !== null && <span className="text-[10px] font-semibold text-orange-500">Espera: {esperaFila >= 60 ? Math.floor(esperaFila / 60) + "h " + esperaFila % 60 + "min" : esperaFila + "min"}</span>}
                       {!isCampanha && janelaFila !== null && janelaFila > 0 && janelaFila <= 3600000 && <span className="rounded bg-orange-500/15 px-1 text-[10px] font-semibold text-orange-500">Janela: {Math.ceil(janelaFila / 60000)}min</span>}
                       {pendente && janelaFila !== null && janelaFila <= 0 && <span className="text-[10px] text-amber-600">Janela encerrada</span>}

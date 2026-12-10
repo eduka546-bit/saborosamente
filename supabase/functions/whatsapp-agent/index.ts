@@ -2530,6 +2530,27 @@ Deno.serve(async (req: Request) => {
         .normalize("NFD")
         .replace(/[\u0300-\u036f]/g, "")
         .replace(/[.!?,;]+$/g, "").trim().replace(/\s+/g, " ");
+      // Preferência independente: somente solicitação explícita recebida do próprio número.
+      const cidadesAvisos: Record<string,string> = {"sao bento do sul":"São Bento do Sul","rio negrinho":"Rio Negrinho","corupa":"Corupá","campo alegre":"Campo Alegre","pien":"Piên","mafra":"Mafra","rio negro":"Rio Negro"};
+      const pedidoAviso = textoOptOut.match(/^quero avisos de entrega em (.+)$/);
+      const cancelarAvisos = ["cancelar avisos","cancelar avisos de entrega","parar avisos de entrega","nao quero mais receber avisos de entrega"].includes(textoOptOut);
+      if (pedidoAviso || cancelarAvisos) {
+        const base = normalizarTelefoneBrasileiro(telefone);
+        const cidade = pedidoAviso ? cidadesAvisos[pedidoAviso[1]] : null;
+        let resposta = "";
+        if (!base || !msg.id) resposta = "Não consegui validar sua solicitação. Peça ajuda à nossa equipe.";
+        else if (pedidoAviso && !cidade) resposta = "Informe uma cidade atendida escrevendo QUERO AVISOS DE ENTREGA EM seguido do nome da cidade.";
+        else {
+          const {error: erroPreferencia} = await supabase.from("whatsapp_avisos_entrega_numeros").upsert({
+            numero_base:base,cidade: cancelarAvisos ? null : cidade,nome: cancelarAvisos ? null : String(nomeContato || "").slice(0,120),
+            ativo:!cancelarAvisos,origem:cancelarAvisos ? "whatsapp_cancelamento" : "whatsapp_solicitacao",evidencia:String(msg.id),atualizado_em:new Date().toISOString()
+          },{onConflict:"numero_base"});
+          resposta = erroPreferencia ? "Não consegui registrar sua preferência. Peça ajuda à nossa equipe." : cancelarAvisos ? "Seus avisos de entrega foram cancelados. As mensagens dos seus pedidos continuam disponíveis." : "Registramos sua solicitação de avisos de entrega em " + cidade + ". Você pode cancelar a qualquer momento escrevendo CANCELAR AVISOS. O serviço será utilizado quando disponível.";
+        }
+        await sendWhatsAppMessage(telefone,resposta);
+        await appendMensagem(conversaEntrada.id,historicoEntrada,{role:"assistant",content:resposta});
+        return new Response("OK",{status:200});
+      }
       if (["parar", "sair", "stop", "parar lembretes", "parar mensagens", "cancelar ofertas", "cancelar promocoes", "sair da lista", "sair da lista de ofertas", "nao quero mais receber promocoes", "nao quero mais receber ofertas"].includes(textoOptOut) ||
           /^(?:quero|nao quero|gostaria|preciso|por favor).{0,75}(?:parar de receber|nao receber|cancelar).{0,45}(?:publicidade|marketing|promocoes|ofertas|mensagens)/.test(textoOptOut)) {
         const telefoneCompleto = String(telefone ?? "").replace(/\D/g, "");
