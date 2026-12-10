@@ -269,6 +269,31 @@ function AdminCampaignPage() {
   const [contatosLista, setContatosLista] = useState<any[]>([]);
   const listaInputRef = useRef<HTMLInputElement>(null);
   const [listaCarregada, setListaCarregada] = useState<string | null>(draftInicial.current.listaCarregada);
+  const [listasMultiplas, setListasMultiplas] = useState<string[]>([]);
+  const [carregandoMultiplas, setCarregandoMultiplas] = useState(false);
+  const carregarMultiplas = async () => {
+    if (!listasMultiplas.length || carregandoMultiplas) return;
+    setCarregandoMultiplas(true);
+    try {
+      const grupos = await Promise.all(listasMultiplas.map(async id => {
+        if (id.startsWith("cidade:")) return clientesDinamicos.filter(c => c.cidade === id.slice(7) && c.marketing_autorizado).map(c => c.telefone);
+        return (await buscarContatosLista(id)).map(c => c.telefone);
+      }));
+      const unicos = new Map<string, string>();
+      for (const telefone of grupos.flat()) {
+        const digitos = String(telefone || "").replace(/\D/g, "");
+        const chave = digitos.length === 10 || digitos.length === 11 ? "55" + digitos : digitos;
+        if (chave.length >= 12 && chave.length <= 15) unicos.set(chave, chave);
+      }
+      setContatosEditaveis([...unicos.values()]);
+      setListaCarregada(null);
+      setMostrarListaCompleta(true);
+      toast.success(listasMultiplas.length + " listas reunidas · " + unicos.size + " contatos únicos");
+      if (unicos.size > LIMITE_CAMPANHA) toast.warning("Limite de " + LIMITE_CAMPANHA + " contatos por campanha. Reduza a seleção antes de enviar.");
+    } catch {
+      toast.error("Não foi possível carregar todas as listas. A seleção anterior foi preservada.");
+    } finally { setCarregandoMultiplas(false); }
+  };
 
   // Estado para templates
   const [templateSelecionado, setTemplateSelecionado] = useState<any>(draftInicial.current.templateSelecionado);
@@ -1530,6 +1555,25 @@ function AdminCampaignPage() {
                   </option>
                 ))}
               </select>
+            </div>
+            <div className="rounded-xl border border-green-200 bg-white p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="font-bold text-sm text-gray-800">Combinar listas e cidades</p>
+                  <p className="text-xs text-gray-500">Selecione várias listas e reúna os telefones sem duplicidade.</p>
+                </div>
+                <button type="button" disabled={carregandoMultiplas} onClick={() => setListasMultiplas([])} className="text-xs text-gray-600 underline">Limpar</button>
+              </div>
+              <div className="max-h-64 overflow-y-auto space-y-2">
+                {[...cidadesDinamicas.map(c => ({ id: "cidade:" + c, nome: c + " · cadastro autorizado" })), ...listas.map((l: any) => ({ id: l.id as string, nome: String(l.nome) + " · lista salva" }))].map(item => (
+                  <label key={item.id} className="flex items-center gap-2 rounded-lg border border-gray-100 px-3 py-2 text-sm">
+                    <input type="checkbox" disabled={carregandoMultiplas} checked={listasMultiplas.includes(item.id)} onChange={e => setListasMultiplas(prev => e.target.checked ? [...prev, item.id] : prev.filter(id => id !== item.id))}/>
+                    <span>{item.nome}</span>
+                  </label>
+                ))}
+              </div>
+              <button type="button" disabled={!listasMultiplas.length || carregandoMultiplas} onClick={() => void carregarMultiplas()} className="w-full rounded-lg bg-green-700 text-white py-2 text-sm font-semibold disabled:opacity-50">{carregandoMultiplas ? "Carregando..." : "Carregar " + listasMultiplas.length + " listas selecionadas"}</button>
+              <p className="text-xs text-gray-500">Substitui os destinatários atuais pela união das listas selecionadas. Para Utilidade, a seleção serve apenas para simulação até a validação individual dos avisos.</p>
             </div>
             {/* Info Box - Lista Carregada */}
             {listaCarregada && (
