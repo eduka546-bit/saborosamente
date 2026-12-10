@@ -72,3 +72,11 @@ Política pura, sem agendamento ou disparo. Começa apenas com intenção comerc
 - Aguarda pelo menos 30 minutos da última resposta da empresa e 4h entre retomadas. Objetivo do segundo toque é trazer algo novo e útil; se não houver novidade verificável, não enviar. Terceiro toque sem pressão ou urgência falsa.
 - Antes de integração real, implementar estado persistente por contato, trava/idempotência atômica, revalidação de consentimento e compras no envio, classificação confiável de respostas genuínas, coordenação com campanhas, revisão das políticas Meta vigentes e piloto restrito. Fora da janela não enviar mensagem livre nem iniciar template automaticamente.
 - A política e os testes foram adicionados ao PR #76; não está ligada a cron, webhook ou campanhas.
+
+## Piloto de texto integrado ao webhook (fase 5)
+- Flags de servidor (ausentes = desligado): WHATSAPP_IA_V2_PILOT_ENABLED, WHATSAPP_IA_V2_PILOT_NUMBER (número completo exato da Meta), WHATSAPP_IA_V2_PILOT_SEND_ENABLED (separada). Nunca registrar número pessoal no GitHub.
+- Mantém agente_config.ativo=false. Só conversa em modo ia, um evento de texto individual, deduplicação confirmada, mensagem mais recente com menos de 5 minutos. Mantém opt-out e filtro de robôs anteriores ao ramo. Não responde mídia nem lotes nesta etapa.
+- Releitura de configuração, modo, remetente e histórico antes do envio. Resposta explicitamente identificada como teste. Não realiza pedidos, pagamentos, disparos, áudios nem retomadas. Histórico limitado a pares recentes de respostas marcadas do próprio piloto.
+- Resultado registrado em agente_eventos, sem texto de proposta. Falha ou aceitação incerta nunca provoca reenvio automático. Aceite da API não equivale a entrega.
+- Simulador e piloto compartilham leitura comercial somente no servidor. A validação de texto livre continua parcial. Ainda existe intervalo de corrida entre releitura e envio externo; antes de ampliar o piloto, implementar coordenação persistente com atendimento humano e outbox. Não ativar o piloto sem revisão e teste de integração.
+- Não alterar conexão Meta, credenciais, chave geral ou número de teste sem autorização específica. A publicação do frontend não publica automaticamente as funções do Supabase.
