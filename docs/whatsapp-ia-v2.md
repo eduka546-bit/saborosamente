@@ -1,7 +1,7 @@
 # IA SaborosaMente 2.0 — reconstrução independente
 
 ## Estado desta entrega
-Núcleo de prévia e testes unitários (sem integração, envio ou persistência).
+Núcleo de prévia, adaptador OpenAI Responses, adaptador conservador de fatos comerciais, endpoint administrativo de simulação, adaptador de transcrição e 25 testes escritos. Ainda sem deploy, envio ou persistência. As integrações externas e a suíte precisam ser executadas e verificadas.
 Nenhum webhook, campanha, configuração Meta, atendimento existente ou banco foi alterado.
 A IA V2 não está ativada. Não usar com clientes reais nesta etapa.
 
@@ -18,7 +18,7 @@ A IA V2 não está ativada. Não usar com clientes reais nesta etapa.
    Voz sintética brasileira acolhedora, configurable e identificada como IA.
    Gerar áudio somente após validação, preferência e limites; preços, listas,
    pagamentos e resumo do pedido em texto. Confirmar formato aceito pela Meta
-   e testar envio de voz em ambiente isolado. Hoje existe só decisão de formato.
+   e testar envio de voz em ambiente isolado. Já existem a decisão de formato e o adaptador de transcrição de arquivos autorizados, ainda não ligado ao webhook. A voz de saída requer Realtime API atual, validação de fidelidade ao texto aprovado e teste de formato Meta. Não iniciar uma integração nova com modelos TTS em descontinuação.
 5. Rascunho de pedido persistido e confirmação explícita; revalidar estoque e
    valores imediatamente antes de criar pelo fluxo existente com idempotência.
 6. Encaminhamento humano, cancelamento de marketing persistido e regras de frequência
@@ -46,3 +46,13 @@ A IA V2 não está ativada. Não usar com clientes reais nesta etapa.
 - Revisar preço e estoque no texto livre antes de liberar envio. As verificações
   iniciais cobrem itens estruturados, não todas as afirmações em linguagem natural.
 - Não publicar previews com dados reais ou segredos de produção.
+
+## Simulador fase 2
+- Função nova: whatsapp-ia-v2-simulador. Desligada por padrão; exige flag WHATSAPP_IA_V2_SIMULATOR_ENABLED=true e sessão administrativa validada no servidor. Não ativar antes de testar.
+- Entrada: syntheticOnly=true, messages (1–10 mensagens fictícias), history (0–30), flags simuladas e preferência. Áudio/imagem ainda são representados por texto interpretado; não aceita mídia diretamente.
+- Consulta somente dados comerciais atuais, sem histórico real de clientes. Não enviar dados pessoais na simulação; a minimização por padrões é parcial.
+- Usa OpenAI Responses com JSON Schema estrito, store=false, modelo configurável (padrão gpt-5.4-mini). Sem ferramentas externas. A chave fica no servidor.
+- Por segurança, não utiliza tabela de preço padrão se houver campos ausentes. Variantes esgotadas ou estoque incerto não entram na lista de sugestões. Sopas, complementos, bebidas, combos, personalizadas e condições finais de entrega exigem confirmação até integrar os cálculos específicos. O total do núcleo não é o preço final.
+- Transcrição isolada via gpt-transcribe, português, arquivos até 16 MiB, sem persistência; ainda precisa integrar fluxo autorizado de mídia. Voz de saída ainda não implementada.
+- Testes escritos: 17 do núcleo + 8 dos adaptadores. Não considerar aprovados sem CI concluído.
+- Sem alteração das funções atuais, tabelas, secrets, campanhas ou configuração Meta.
