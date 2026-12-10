@@ -83,6 +83,7 @@ function mensagemAutomaticaExterna(texto: string): boolean {
   if (/\b(quero comprar|quero pedir|gostaria de comprar|quanto custa|qual o valor|voces entregam|quero o cardapio|quero fazer um pedido)\b/.test(t)) return false;
   return /\b(mensagem automatica|resposta automatica|mensagem de ausencia|assistente virtual|atendimento automatizado|sou (?:um|uma|o|a) (?:robo|bot|assistente virtual))\b/.test(t)
     || /\b(obrigad[oa] por (?:entrar em contato|seu contato|nos contatar)|agradecemos (?:o|seu) contato|agradecemos por entrar em contato)\b/.test(t)
+    || (/\bbem[ -]?vind[oa]s? (?:ao|a|na|no|em|aqui)\b/.test(t) && /(?:como (?:podemos|posso) (?:ajudar|atender|tornar)|feliz em te[- ]?l[oa]|prazer em (?:receber|atender)|sua visita|seu dia mais especial|nosso atendimento|em que (?:podemos|posso))/.test(t))
     || /\b(estamos (?:fora do horario|ausentes|indisponiveis)|nosso horario de atendimento|retornaremos (?:em breve|assim que possivel|no proximo expediente)|em breve (?:retornaremos|um atendente|responderemos)|sua mensagem sera respondida|aguarde (?:um|o) atendente|escolha uma das opcoes abaixo|digite o numero da opcao|selecione uma das opcoes|seu protocolo de atendimento)\b/.test(t);
 }
 
@@ -2395,6 +2396,7 @@ Deno.serve(async (req: Request) => {
           const atualizado = await appendMensagem(destino.id, destino.mensagens ?? [], {
             role: "user",
             content: String(original ?? "Opção selecionada"),
+            ...(!tipo && mensagemAutomaticaExterna(String(original ?? "")) ? { automatica_externa: true } : {}),
             whatsapp_message_id: evento.id,
             ...(evento.context?.id ? { reply_to_message_id: evento.context.id } : {}),
             ...(tipo ? { tipo_interacao: tipo, titulo_interacao: String(original ?? "Opção selecionada"),
