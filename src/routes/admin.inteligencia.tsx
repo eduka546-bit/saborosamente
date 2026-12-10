@@ -21,6 +21,43 @@ export const Route = createFileRoute("/admin/inteligencia")({
 
 function InteligenciaPage() {
   const [stockFilter, setStockFilter] = useState("alertas");
+  const [channelPeriod, setChannelPeriod] = useState(30);
+  const channelQuery = useQuery({
+    queryKey: ["intel-pedidos-entregues-canais", channelPeriod],
+    queryFn: async () => {
+      const until = new Date();
+      const since = new Date(until.getTime() - channelPeriod * 86400000);
+      const rows = new Map<string, { id: string; origem: string | null; user_id: string | null; valor_total: number | null; total: number | null }>();
+      for (let offset = 0; ; offset += 500) {
+        const { data, error } = await supabase.from("pedidos")
+          .select("id,origem,user_id,valor_total,total")
+          .eq("status", "entregue").gte("created_at", since.toISOString())
+          .lt("created_at", until.toISOString()).order("id").range(offset, offset + 499);
+        if (error) throw error;
+        for (const row of data ?? []) rows.set(row.id, row);
+        if (!data || data.length < 500) break;
+      }
+      return Array.from(rows.values());
+    },
+  });
+  const channelStats = new Map<string, { orders: number; linked: number; value: number; valid: number }>();
+  for (const order of channelQuery.data ?? []) {
+    const key = order.origem?.trim().toLowerCase() || "não informada";
+    const stat = channelStats.get(key) ?? { orders: 0, linked: 0, value: 0, valid: 0 };
+    stat.orders++;
+    if (order.user_id) stat.linked++;
+    const value = order.valor_total ?? order.total;
+    if (value != null && Number.isFinite(Number(value)) && Number(value) >= 0) {
+      stat.value += Number(value);
+      stat.valid++;
+    }
+    channelStats.set(key, stat);
+  }
+  const channelRows = [...channelStats.entries()].sort((a, b) => b[1].orders - a[1].orders);
+  const delivered = channelRows.reduce((sum, [, s]) => sum + s.orders, 0);
+  const linked = channelRows.reduce((sum, [, s]) => sum + s.linked, 0);
+  const brl = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
   const stockSizesQuery = useQuery({
     queryKey: ["intel-estoque-por-tamanho"],
     queryFn: async () => {
@@ -132,6 +169,7 @@ function InteligenciaPage() {
     { label: "Estoque por tamanho", query: stockSizesQuery },
     { label: "Vendas identificadas", query: salesSizesQuery },
     { label: "Clientes", query: segmentosQuery },
+    { label: "Pedidos por canal", query: channelQuery },
     { label: "Reposição", query: reposicaoQuery },
     { label: "Teste A/B", query: abQuery },
   ];
@@ -331,6 +369,26 @@ function InteligenciaPage() {
             )}
           </div>
         </div>
+      </section>
+
+      <section className="rounded-2xl border bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h2 className="text-lg font-black text-[#173a2d]">Desempenho por canal</h2>
+          <p className="text-sm text-[#62766b]">Pedidos entregues, por data de criação. Valores registrados, não recebimentos financeiros.</p></div>
+          <select aria-label="Período dos canais" className="rounded-lg border p-2 text-sm" value={channelPeriod} onChange={e => setChannelPeriod(Number(e.target.value))}>
+            {[7,30,90].map(days => <option key={days} value={days}>{days} dias</option>)}
+          </select>
+        </div>
+        {channelQuery.isSuccess && !channelQuery.isError ? <>
+          <div className="my-4 grid gap-3 sm:grid-cols-3">
+            {[["Pedidos entregues", delivered], ["Com conta vinculada", linked], ["Sem conta vinculada", delivered-linked]].map(([label,value]) => <div key={label} className="rounded-xl border p-3"><p className="text-xs">{label}</p><b className="text-2xl">{value}</b></div>)}
+          </div>
+          <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b">
+            {["Canal","Pedidos","Participação","Valor registrado","Ticket médio","Sem vínculo"].map(h => <th key={h} className="p-2">{h}</th>)}
+          </tr></thead><tbody>{channelRows.map(([name,s]) => <tr key={name} className="border-b"><td className="p-2 font-bold capitalize">{name}</td><td className="p-2">{s.orders}</td><td className="p-2">{(s.orders / delivered * 100).toFixed(1)}%</td><td className="p-2">{s.valid === s.orders ? brl(s.value) : "Incompleto"}</td><td className="p-2">{s.valid === s.orders ? brl(s.value / s.orders) : "—"}</td><td className="p-2">{s.orders-s.linked}</td></tr>)}</tbody></table></div>
+          {!channelRows.length && <p className="mt-3 text-sm">Nenhum pedido entregue no período.</p>}
+          <p className="mt-3 text-xs text-[#62766b]">Cada ID de pedido é contado uma vez. Duplicidades entre registros de canais diferentes ainda não foram conciliadas. Sem vínculo significa pedido, não cliente único.</p>
+        </> : <p role="status" className="mt-3 text-sm">Dados indisponíveis ou em carregamento.</p>}
       </section>
 
       <section className="rounded-2xl border bg-white p-5">
