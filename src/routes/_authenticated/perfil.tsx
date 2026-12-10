@@ -618,7 +618,12 @@ function PerfilPage() {
                     <span>Solicito receber avisos das próximas entregas da SaborosaMente na cidade selecionada pelo WhatsApp. Posso cancelar a qualquer momento.</span>
                   </label>
                   <Button type="button" onClick={() => void salvarAvisoEntrega()} disabled={salvandoAviso || !cidadeAviso}>{salvandoAviso ? "Salvando..." : "Salvar preferência"}</Button>
-                  <p className="text-xs text-muted-foreground">A preferência será utilizada após a validação do número e a disponibilização do serviço de avisos. Não altera as notificações dos seus pedidos.</p>
+                  <p className="text-xs text-muted-foreground">Para confirmar o número que receberá os avisos, envie a solicitação pelo seu próprio WhatsApp. O cadastro no site por si só não habilita o disparo.</p>
+                  <div className="flex flex-wrap gap-3">
+                    {avisoAtivo && cidadesAviso.includes(cidadeAviso) && <a className="text-sm font-semibold text-primary underline" href={"https://wa.me/5547991607757?text="+encodeURIComponent("QUERO AVISOS DE ENTREGA EM "+cidadeAviso)} target="_blank" rel="noopener noreferrer">Confirmar pelo WhatsApp</a>}
+                    <a className="text-sm font-semibold text-primary underline" href={"https://wa.me/5547991607757?text="+encodeURIComponent("CANCELAR AVISOS")} target="_blank" rel="noopener noreferrer">Cancelar avisos no WhatsApp</a>
+                  </div>
+                  <p className="text-xs text-muted-foreground">O cancelamento no WhatsApp interrompe os avisos enviados ao número confirmado. Não altera as notificações dos seus pedidos.</p>
                 </>}
               </CardContent>
             </Card>
