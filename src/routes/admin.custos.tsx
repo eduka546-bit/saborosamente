@@ -50,6 +50,8 @@ type ResumoCenario = {
 function CustosMargensPage() {
   const qc = useQueryClient();
   const [aba, setAba] = useState<AbaFinanceiro>("operacional");
+  const [productFilter, setProductFilter] = useState("todos");
+  const [productSort, setProductSort] = useState("nome");
   const [volume, setVolume] = useState(3000);
   const [edicoesDespesas, setEdicoesDespesas] = useState<Record<string, any>>({});
   const [edicoesMix, setEdicoesMix] = useState<Record<string, any>>({});
@@ -409,11 +411,34 @@ function CustosMargensPage() {
   const deltaResultado = ideal.resultado - atual.resultado;
 
   const linhasProdutos = (data?.produtos ?? []).flatMap((p: any) =>
-    p.tamanhos.map((t: any) => ({ nome: p.nome, tipo: p.tipo_produto, ...t })),
+    p.tamanhos.map((t: any) => ({ id: p.id, nome: p.nome, tipo: p.tipo_produto, ativo: p.ativo, ...t })),
   );
-  const margemMedia = linhasProdutos.length
-    ? linhasProdutos.reduce((s: number, x: any) => s + x.margem, 0) / linhasProdutos.length
-    : 0;
+  
+
+  // Somente diagnóstico visual: não altera o cálculo operacional existente.
+  const recipeProductIds = new Set((data?.receitas ?? []).map(r => r.produto_id));
+  const technicalRows = linhasProdutos.map(x => ({
+    ...x,
+    basicCostValid: recipeProductIds.has(x.id) &&
+      Number.isFinite(x.custoIngredientes) && x.custoIngredientes > 0 &&
+      Number.isFinite(x.custoEmbalagem.embalagem) && x.custoEmbalagem.embalagem > 0 &&
+      Number.isFinite(x.custoEmbalagem.etiqueta) && x.custoEmbalagem.etiqueta > 0 &&
+      Number.isFinite(x.custo) && x.custo > 0 &&
+      Number.isFinite(x.preco) && x.preco > 0,
+  }));
+  const visibleTechnicalRows = technicalRows.filter(x =>
+    productFilter === "todos" ||
+    (productFilter === "conferir" ? !x.basicCostValid :
+      productFilter === "negativa" ? x.basicCostValid && x.lucro < 0 :
+      productFilter === "baixa" ? x.basicCostValid && x.margem < 30 : x.tipo === productFilter)
+  ).sort((a, b) =>
+    Number(b.basicCostValid) - Number(a.basicCostValid) ||
+    (productSort === "margem" ? a.margem - b.margem :
+      productSort === "contribuicao" ? b.lucro - a.lucro :
+      String(a.nome).localeCompare(String(b.nome), "pt-BR"))
+  );
+  const basicValidCount = technicalRows.filter(x => x.basicCostValid).length;
+  const basicMean = basicValidCount ? technicalRows.filter(x => x.basicCostValid).reduce((sum, x) => sum + x.margem, 0) / basicValidCount : null;
 
   const salvarDespesa = async (item: any) => {
     const patch = edicoesDespesas[item.id];
@@ -1010,9 +1035,23 @@ function CustosMargensPage() {
               <p className="mt-1 text-2xl font-black">{linhasProdutos.length}</p>
             </div>
             <div className="rounded-2xl border bg-white p-5">
-              <p className="text-xs font-bold uppercase text-gray-400">Margem bruta média</p>
-              <p className="mt-1 text-2xl font-black text-emerald-600">{pct(margemMedia)}</p>
+              <p className="text-xs font-bold uppercase text-gray-400">Margem técnica média estimada</p>
+              <p className="mt-1 text-2xl font-black text-emerald-600">{basicMean === null ? "—" : pct(basicMean)}</p>
+              <p className="text-xs text-gray-500">{basicValidCount} variações com checagem básica</p>
             </div>
+          </div>
+
+          <div className="rounded-2xl border bg-white p-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="mr-auto"><h3 className="font-black">Análise técnica de rentabilidade</h3><p className="text-xs text-gray-500">{technicalRows.length-basicValidCount} variações precisam de conferência básica. Não representa lucro líquido.</p></div>
+              <select aria-label="Filtrar rentabilidade" className="rounded-lg border p-2 text-sm" value={productFilter} onChange={e=>setProductFilter(e.target.value)}>
+                <option value="todos">Todos</option><option value="conferir">Conferir custos</option><option value="negativa">Margem negativa</option><option value="baixa">Margem abaixo de 30%</option><option value="marmita">Marmitas</option><option value="sopa">Sopas</option><option value="complemento">Complementos</option>
+              </select>
+              <select aria-label="Ordenar rentabilidade" className="rounded-lg border p-2 text-sm" value={productSort} onChange={e=>setProductSort(e.target.value)}>
+                <option value="nome">Nome</option><option value="margem">Menor margem primeiro</option><option value="contribuicao">Maior diferença preço-custo</option>
+              </select>
+            </div>
+            <p className="mt-3 text-xs text-amber-800">Checagem básica exige receita, ingredientes, embalagem, etiqueta e preço positivos. Não garante a integridade de cada ingrediente. Valores de tabela não consideram descontos, taxas, tributos ou despesas fixas.</p>
           </div>
 
           <div className="overflow-hidden rounded-2xl border bg-white shadow-sm">
@@ -1025,23 +1064,23 @@ function CustosMargensPage() {
                     <th className="px-4 py-3">Tamanho</th>
                     <th className="px-4 py-3 text-right">Custo</th>
                     <th className="px-4 py-3 text-right">Venda</th>
-                    <th className="px-4 py-3 text-right">Lucro bruto</th>
+                    <th className="px-4 py-3 text-right">Diferença preço − custo</th>
                     <th className="px-4 py-3 text-right">Margem</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {linhasProdutos.map((x: any) => (
-                    <tr key={`${x.nome}-${x.tam}`} className="border-t">
+                  {visibleTechnicalRows.map((x: any) => (
+                    <tr key={`${x.id}-${x.tam}`} className="border-t">
                       <td className="px-4 py-3 font-semibold">{x.nome}</td>
                       <td className="px-4 py-3 capitalize">{x.tipo}</td>
                       <td className="px-4 py-3">{x.tam} g</td>
-                      <td className="px-4 py-3 text-right">{brl(x.custo)}</td>
+                      <td className="px-4 py-3 text-right">{x.basicCostValid ? brl(x.custo) : "Conferir"}</td>
                       <td className="px-4 py-3 text-right">{brl(x.preco)}</td>
                       <td className={`px-4 py-3 text-right font-bold ${x.lucro < 0 ? "text-red-600" : "text-emerald-600"}`}>
-                        {brl(x.lucro)}
+                        {x.basicCostValid ? brl(x.lucro) : "—"}
                       </td>
                       <td className={`px-4 py-3 text-right font-black ${x.margem < 30 ? "text-red-600" : x.margem < 45 ? "text-amber-600" : "text-emerald-600"}`}>
-                        {pct(x.margem)}
+                        {x.basicCostValid ? pct(x.margem) : "—"}
                       </td>
                     </tr>
                   ))}
