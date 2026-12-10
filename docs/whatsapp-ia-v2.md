@@ -1,0 +1,74 @@
+# IA SaborosaMente 2.0 — reconstrução independente
+
+## Estado desta entrega
+Núcleo de prévia, adaptador OpenAI Responses, adaptador conservador de fatos comerciais, endpoint administrativo de simulação, adaptador de transcrição e 25 testes escritos. Ainda sem deploy, envio ou persistência. As integrações externas e a suíte precisam ser executadas e verificadas.
+Nenhum webhook, campanha, configuração Meta, atendimento existente ou banco foi alterado.
+A IA V2 não está ativada. Não usar com clientes reais nesta etapa.
+
+## Arquitetura e próximos incrementos
+1. Adaptador de modelo no servidor com saída estruturada, orçamento, timeout e métricas.
+2. Adaptadores de catálogo, preços, disponibilidade, promoções, logística, ingredientes,
+   nutrição e memória autorizada do cliente. Usar dados atuais, não textos fixos.
+   O subtotal do núcleo é apenas uma prévia sem descontos/frete; o cálculo oficial
+   deve ser obtido do sistema de pedidos antes de apresentar um total ao cliente.
+3. Agregador de mensagens persistente, deduplicação entre requisições e controle
+   de concorrência por conversa. O núcleo atual agrupa apenas o lote recebido.
+4. Áudio e imagem: baixar mídia autorizada no servidor, validar tipo/tamanho,
+   transcrever/interpretar, minimizar dados pessoais e controlar retenção.
+   Voz sintética brasileira acolhedora, configurable e identificada como IA.
+   Gerar áudio somente após validação, preferência e limites; preços, listas,
+   pagamentos e resumo do pedido em texto. Confirmar formato aceito pela Meta
+   e testar envio de voz em ambiente isolado. Já existem a decisão de formato e o adaptador de transcrição de arquivos autorizados, ainda não ligado ao webhook. A voz de saída requer Realtime API atual, validação de fidelidade ao texto aprovado e teste de formato Meta. Não iniciar uma integração nova com modelos TTS em descontinuação.
+5. Rascunho de pedido persistido e confirmação explícita; revalidar estoque e
+   valores imediatamente antes de criar pelo fluxo existente com idempotência.
+6. Encaminhamento humano, cancelamento de marketing persistido e regras de frequência
+   independentes do modelo. Nunca responder robôs. Revalidar modo humano e
+   janela de atendimento imediatamente antes de qualquer envio.
+7. Painel de simulação e revisão, qualidade, oportunidades, custos e atribuição de
+   campanhas. Ignorar respostas automáticas nas métricas; distinguir conversão
+   direta de associação temporal. Sem disparos autônomos de oportunidades.
+8. Validação de texto livre contra fatos, identidade, consentimento e ações:
+   nenhum resultado do modelo é confiável por si só. Testar injeção de prompt,
+   isolamento entre clientes, alérgenos, descontos, concorrência e falhas de API.
+9. Meta de 1.000 cenários, conversas completas e revisão humana, incluindo áudio.
+   Testes de regressão no sistema antigo. Depois, piloto controlado, chave
+   de ativação por conversa, modo silencioso e reversão. Não ativar sem aprovação.
+
+## Proteções
+- Não reaproveitar prompts e roteamento da IA antiga. Reutilizar fontes de dados,
+  validações comerciais e infraestrutura que forem comprovadamente corretas.
+- A camada do modelo não tem permissão para enviar mensagens ou escrever no banco.
+- Dados do histórico precisam de minimização e verificação de identidade antes
+  de chegar ao modelo. Nunca expor credenciais ou dados de outros contatos.
+- O núcleo falha para revisão humana em vez de inventar respostas diante de falhas.
+- As classificações de mensagens automáticas e reclamações precisam de validação
+  independente; o núcleo ainda recebe sinais externos e não é detector completo.
+- Revisar preço e estoque no texto livre antes de liberar envio. As verificações
+  iniciais cobrem itens estruturados, não todas as afirmações em linguagem natural.
+- Não publicar previews com dados reais ou segredos de produção.
+
+## Simulador fase 2
+- Função nova: whatsapp-ia-v2-simulador. Desligada por padrão; exige flag WHATSAPP_IA_V2_SIMULATOR_ENABLED=true e sessão administrativa validada no servidor. Não ativar antes de testar.
+- Entrada: syntheticOnly=true, messages (1–10 mensagens fictícias), history (0–30), flags simuladas e preferência. Áudio/imagem ainda são representados por texto interpretado; não aceita mídia diretamente.
+- Consulta somente dados comerciais atuais, sem histórico real de clientes. Não enviar dados pessoais na simulação; a minimização por padrões é parcial.
+- Usa OpenAI Responses com JSON Schema estrito, store=false, modelo configurável (padrão gpt-5.4-mini). Sem ferramentas externas. A chave fica no servidor.
+- Por segurança, não utiliza tabela de preço padrão se houver campos ausentes. Variantes esgotadas ou estoque incerto não entram na lista de sugestões. Sopas, complementos, bebidas, combos, personalizadas e condições finais de entrega exigem confirmação até integrar os cálculos específicos. O total do núcleo não é o preço final.
+- Transcrição isolada via gpt-transcribe, português, arquivos até 16 MiB, sem persistência; ainda precisa integrar fluxo autorizado de mídia. Voz de saída ainda não implementada.
+- Testes escritos: 17 do núcleo + 8 dos adaptadores. Não considerar aprovados sem CI concluído.
+- Sem alteração das funções atuais, tabelas, secrets, campanhas ou configuração Meta.
+
+## Piloto individual e laboratório (fase 3)
+- Aba "IA 2.0 • Teste" nas configurações atuais; a aba antiga permanece. Simula vários turnos, mensagens consecutivas, tipo de entrada, voz sugerida, automação externa e modo humano. Não envia mensagens, não gera áudio real e não grava pedidos.
+- A chave geral atual é verificada ANTES do modo por conversa no webhook. Portanto, mudar apenas o contato para modo IA com chave global desligada não habilita a V2.
+- A nova política pura eligiblePilot exige flag dedicada, um número completo e exato da Meta definido no servidor, chave global explicitamente desligada, modo IA da conversa, texto com ID Meta, deduplicação confirmada, ausência de automação externa e lote sem outros remetentes. pilotStillCurrent revalida a política e a revisão da conversa antes de eventual envio.
+- Política testada por 17 casos escritos, mas ainda não conectada ao webhook. Não habilitar chave geral para contornar. A futura ligação exige controle de concorrência persistente, janela de atendimento, registro de envio, cancelamento e validação de texto livre; nenhuma tentativa de entrega incerta será repetida.
+- Não inserir número pessoal em código, GitHub ou configuração pública. O número será selecionado/confirmado pelo administrador e persistido de forma restrita ou configurado via secret no servidor.
+- A aba nova depende da função whatsapp-ia-v2-simulador publicada e da flag de simulação; a função continua desativada por padrão. A IA atual não foi alterada.
+
+## Cadência de retomada comercial (fase 4)
+Política pura, sem agendamento ou disparo. Começa apenas com intenção comercial confirmada e consentimento válido. Os tempos são medidos a partir da última mensagem genuína do cliente: 45 min, 6h e 22h. Limite conservador de 23h e horários 09h–19h de Brasília; não recuperar contatos perdidos, não reiniciar a janela com mensagens enviadas pela empresa. Cliente que responde encerra a sequência antiga; nova sequência exige reavaliação.
+- Carrinho ou produtos escolhidos: até 3 toques; interesse em preço: até 2; solicitação de cardápio: até 1; dúvida genérica ou ausência de interesse: nenhum.
+- Bloqueia reclamação, humano ativo, pedido concluído, recusa, opt-out, falta de consentimento, mensagens automáticas e entrega incerta. Considera campanhas e outras retomadas no limite de contatos em 24h.
+- Aguarda pelo menos 30 minutos da última resposta da empresa e 4h entre retomadas. Objetivo do segundo toque é trazer algo novo e útil; se não houver novidade verificável, não enviar. Terceiro toque sem pressão ou urgência falsa.
+- Antes de integração real, implementar estado persistente por contato, trava/idempotência atômica, revalidação de consentimento e compras no envio, classificação confiável de respostas genuínas, coordenação com campanhas, revisão das políticas Meta vigentes e piloto restrito. Fora da janela não enviar mensagem livre nem iniciar template automaticamente.
+- A política e os testes foram adicionados ao PR #76; não está ligada a cron, webhook ou campanhas.
