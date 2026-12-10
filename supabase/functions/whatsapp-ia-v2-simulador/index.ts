@@ -72,6 +72,8 @@ Deno.serve(async (req) => {
       if (!active || body.ownNumberConfirmed !== true) return json({error:"Autorize seu número para este teste."},403);
       if (!modelKey?.trim() || Deno.env.get("WHATSAPP_IA_V2_SIMULATOR_ENABLED") === "false")
         return json({error:"Modelo ou laboratório indisponível."},503);
+      const {data:global,error:globalError} = await db.from("agente_config").select("ativo").maybeSingle();
+      if (globalError || global?.ativo !== false) return json({error:"Mantenha a IA geral desligada durante o piloto."},409);
       const {data:conv,error:convError} = await db.from("whatsapp_conversas")
         .select("id,mensagens,modo").eq("telefone",current.number).maybeSingle();
       if (convError || !conv || !Array.isArray(conv.mensagens))
@@ -95,6 +97,13 @@ Deno.serve(async (req) => {
       if(checkError || check?.mode !== "shadow" || check.number !== current.number ||
         check.expires_at !== current.expires_at || Date.parse(String(check.expires_at))<=Date.now())
         return json({error:"Autorização alterada; prévia descartada."},409);
+      const [latest, latestGlobal] = await Promise.all([
+        db.from("whatsapp_conversas").select("modo,mensagens").eq("id",conv.id).maybeSingle(),
+        db.from("agente_config").select("ativo").maybeSingle(),
+      ]);
+      if(latest.error || latestGlobal.error || latestGlobal.data?.ativo !== false || latest.data?.modo !== "ia" ||
+        JSON.stringify(latest.data?.mensagens) !== JSON.stringify(conv.mensagens))
+        return json({error:"A conversa mudou durante o teste; prévia descartada."},409);
       return json({pilotPreview:true,sent:false,createdOrder:false,result});
     }
     // Administrative diagnostics never calls the model or exposes raw records.
