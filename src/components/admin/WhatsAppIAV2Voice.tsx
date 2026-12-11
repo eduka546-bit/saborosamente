@@ -1,10 +1,18 @@
 import { useEffect,useRef,useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { VOICES,type Voice,validVoiceText } from "@/lib/whatsapp-ia-v2/voice";
+import { VOICES,VOICE_PROFILES,type Voice,type VoiceProfile,validVoiceText } from "@/lib/whatsapp-ia-v2/voice";
 
-const sample="Oi, tudo bem? Aqui é a assistente virtual da SaborosaMente. Me conta: você prefere marmitinhas de frango, carne ou quer variar um pouquinho?";
+const samples:Record<VoiceProfile,string>={
+  conversa:"Oii, tudo bem contigo? Aqui é a assistente virtual da SaborosaMente. Me conta, como posso te ajudar hoje?",
+  venda:"Claro, te ajudo sim! Você prefere as marmitinhas de frango ou de carne? Se quiser, a gente pode variar os sabores pra sua semana.",
+  duvida:"A gente pode conferir a disponibilidade das marmitinhas antes de montar seu pedido. Você prefere retirar na loja ou receber em casa?",
+  reclamacao:"Poxa, entendi. Sinto muito por isso. Vou pedir ajuda à nossa equipe pra gente entender direitinho o que aconteceu."
+};
+const labels:Record<VoiceProfile,string>={conversa:"Conversa natural",venda:"Ajuda para escolher",duvida:"Dúvida do cliente",reclamacao:"Atendimento compreensivo"};
 export function WhatsAppIAV2Voice({dark}:{dark:boolean}){
-  const [text,setText]=useState(sample),[voice,setVoice]=useState<Voice>("marin");
+  const [text,setText]=useState(samples.conversa),[voice,setVoice]=useState<Voice>("marin");
+  const [profile,setProfile]=useState<VoiceProfile>("conversa");
+  const [rating,setRating]=useState(0);
   const [confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false);
   const [error,setError]=useState(""),[transcript,setTranscript]=useState(""),[audio,setAudio]=useState("");
   const running=useRef(false),objectUrl=useRef("");
@@ -12,14 +20,14 @@ export function WhatsAppIAV2Voice({dark}:{dark:boolean}){
   useEffect(()=>()=>{if(objectUrl.current)URL.revokeObjectURL(objectUrl.current);},[]);
   function clearAudio(){
     if(objectUrl.current)URL.revokeObjectURL(objectUrl.current);
-    objectUrl.current="";setAudio("");setTranscript("");
+    objectUrl.current="";setAudio("");setTranscript("");setRating(0);
   }
   async function generate(){
     if(running.current||!confirmed||!validVoiceText(text))return;
     running.current=true;setBusy(true);setError("");clearAudio();
     try{
       const {data,error:invokeError}=await supabase.functions.invoke("whatsapp-ia-v2-voz",{
-        body:{syntheticOnly:true,text:text.trim(),voice}
+        body:{syntheticOnly:true,text:text.trim(),voice,profile}
       });
       if(invokeError||data?.sent!==false||data?.aiGenerated!==true||data?.simulation!==true||
         data?.mime!=="audio/wav"||typeof data.audio!=="string"||data.audio.length>2_000_000||
@@ -43,6 +51,12 @@ export function WhatsAppIAV2Voice({dark}:{dark:boolean}){
         {VOICES.map(v=><option value={v} key={v}>{v==="marin"?"Marin — primeira candidata":v==="coral"?"Coral — alternativa":"Shimmer — alternativa"}</option>)}
       </select>
     </label>
+    <label className="block text-sm">Situação de atendimento
+      <select value={profile} disabled={busy} onChange={e=>{const p=e.target.value as VoiceProfile;setProfile(p);setText(samples[p]);clearAudio();}}
+        className={"block w-full rounded-lg border bg-transparent p-2 mt-1 "+border}>
+        {VOICE_PROFILES.map(p=><option value={p} key={p}>{labels[p]}</option>)}
+      </select>
+    </label>
     <label className="block text-sm">Texto fictício de teste
       <textarea value={text} rows={4} maxLength={450} disabled={busy} onChange={e=>{setText(e.target.value);clearAudio();}}
         className={"block w-full rounded-lg border bg-transparent p-2 mt-1 "+border}/>
@@ -59,6 +73,9 @@ export function WhatsAppIAV2Voice({dark}:{dark:boolean}){
       <audio controls src={audio} className="w-full" preload="none"/>
       <p className="text-xs opacity-80">Voz sintética · {voice} · áudio não enviado</p>
       <p className="text-xs">Transcrição retornada: {transcript}</p>
+      <p className="text-xs font-medium">Naturalidade percebida (avaliação local, não salva)</p>
+      <div className="flex gap-2 flex-wrap">{[1,2,3,4,5].map(n=><button type="button" key={n} aria-pressed={rating===n} onClick={()=>setRating(n)} className={"rounded-md border px-3 py-1 text-sm "+border+(rating===n?" bg-[#007c66] text-white":"")}>{n}</button>)}</div>
+      <p className="text-xs opacity-70">1 = robotizada · 5 = muito natural</p>
     </div>}
   </section>;
 }

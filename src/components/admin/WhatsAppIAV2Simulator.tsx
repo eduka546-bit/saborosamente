@@ -30,6 +30,7 @@ export function WhatsAppIAV2Simulator({ dark }: { dark: boolean }) {
   const [message, setMessage] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [voice, setVoice] = useState(false);
+  const [returning, setReturning] = useState(false);
   const [kind, setKind] = useState<"text" | "audio" | "image">("text");
   const [human, setHuman] = useState(false);
   const [automatic, setAutomatic] = useState(false);
@@ -90,7 +91,7 @@ export function WhatsAppIAV2Simulator({ dark }: { dark: boolean }) {
     try {
       const { data, error: invokeError } = await supabase.functions.invoke("whatsapp-ia-v2-simulador", {
         body: { syntheticOnly: true, messages: parts.map(text => ({ id: "sim-" + (++seq.current), kind, text })),
-          history, humanActive: human, automaticExternal: automatic, voiceEnabled: voice },
+          history, humanActive: human, automaticExternal: automatic, voiceEnabled: voice, fictionalReturningCustomer: returning },
       });
       if (invokeError || !data?.simulation || data.sent !== false || !data.result) {
         const details = await (invokeError as any)?.context?.json?.().catch(() => null);
@@ -163,6 +164,7 @@ export function WhatsAppIAV2Simulator({ dark }: { dark: boolean }) {
           className={"rounded border p-1 " + (dark ? "bg-slate-800 " : "bg-white ") + border}>
           <option value="text">Texto</option><option value="audio">Áudio transcrito (simulado)</option><option value="image">Imagem descrita (simulada)</option>
         </select></label>
+        <label title="Simula compras anteriores usando produtos atualmente disponíveis, sem consultar clientes reais."><input type="checkbox" checked={returning} onChange={e => setReturning(e.target.checked)} disabled={busy}/> Cliente recorrente fictício</label>
         <label><input type="checkbox" checked={voice} onChange={e => setVoice(e.target.checked)} disabled={busy}/> Voz sugerida</label>
         <label><input type="checkbox" checked={human} onChange={e => setHuman(e.target.checked)} disabled={busy}/> Humano ativo</label>
         <label><input type="checkbox" checked={automatic} onChange={e => setAutomatic(e.target.checked)} disabled={busy}/> Mensagem automática</label>

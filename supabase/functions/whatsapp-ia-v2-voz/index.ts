@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.117.2";
 import WebSocket from "npm:ws@8.23.2";
-import { VOICE_MODEL, VoiceCollector, voiceSession, voiceRequest, validVoice, validVoiceText, type Voice } from "../../../src/lib/whatsapp-ia-v2/voice.ts";
+import { VOICE_MODEL, VoiceCollector, voiceSession, voiceRequest, validVoice, validVoiceText, validVoiceProfile, type Voice, type VoiceProfile } from "../../../src/lib/whatsapp-ia-v2/voice.ts";
 
 const cors = {
   "Access-Control-Allow-Origin":"*",
@@ -8,7 +8,7 @@ const cors = {
   "Access-Control-Allow-Methods":"POST, OPTIONS",
 };
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{...cors,"Content-Type":"application/json","Cache-Control":"no-store"}});
-function synthesize(text:string,voice:Voice,key:string):Promise<{wav:Uint8Array;transcript:string}>{
+function synthesize(text:string,voice:Voice,key:string,profile:VoiceProfile):Promise<{wav:Uint8Array;transcript:string}>{
   return new Promise((resolve,reject)=>{
     const collector=new VoiceCollector(text);
     const ws=new WebSocket("wss://api.openai.com/v1/realtime?model="+encodeURIComponent(VOICE_MODEL),{
@@ -25,7 +25,7 @@ function synthesize(text:string,voice:Voice,key:string):Promise<{wav:Uint8Array;
     ws.on("error",()=>finish(Error("voice_connection_failed")));
     ws.on("close",()=>finish(Error("voice_connection_closed")));
     ws.on("open",()=>{
-      try{phase="configuring";ws.send(JSON.stringify(voiceSession(voice)));}
+      try{phase="configuring";ws.send(JSON.stringify(voiceSession(voice,profile)));}
       catch{finish(Error("voice_session_failed"));}
     });
     ws.on("message",raw=>{
@@ -70,11 +70,13 @@ Deno.serve(async req=>{
     if(body?.syntheticOnly!==true||!validVoiceText(body.text)||!validVoice(body.voice))
       return json({error:"Use apenas texto fictício de até 450 caracteres e uma voz de teste."},400);
     // No customer records, instructions, credentials or database content in the audio input.
-    const result=await synthesize(body.text.trim(),body.voice,openai);
+    const profile=body.profile===undefined?"conversa":body.profile;
+    if(!validVoiceProfile(profile))return json({error:"Perfil de voz inválido."},400);
+    const result=await synthesize(body.text.trim(),body.voice,openai,profile);
     // Audio stays in memory and is returned only to the authenticated administrator.
     // The transcript comparison is a conservative heuristic, not independent ASR.
     let binary="";for(let i=0;i<result.wav.length;i+=16384)binary+=String.fromCharCode(...result.wav.subarray(i,i+16384));
     return json({simulation:true,sent:false,createdOrder:false,mime:"audio/wav",
-      audio:btoa(binary),transcript:result.transcript,voice:body.voice,aiGenerated:true});
+      audio:btoa(binary),transcript:result.transcript,voice:body.voice,profile,aiGenerated:true});
   }catch{return json({error:"Não foi possível gerar uma narração fiel. Tente um texto curto ou outra voz."},422);}
 });

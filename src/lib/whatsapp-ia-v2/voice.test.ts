@@ -1,5 +1,5 @@
 import { describe,it,expect } from "vitest";
-import { VoiceCollector, voiceRequest,voiceSession,validVoice,validVoiceText,normalizeSpeech } from "./voice";
+import { VoiceCollector, voiceRequest,voiceSession,validVoice,validVoiceText,normalizeSpeech,validVoiceProfile,VOICE_PROFILES,PROFILE_STYLE } from "./voice";
 const text="Olá! A SaborosaMente está aqui.";
 const created={type:"response.created",response:{id:"r1"}};
 const part={response_id:"r1",item_id:"i1",output_index:0,content_index:0};
@@ -52,5 +52,21 @@ describe("IA 2.0 — síntese Realtime",()=>{
   it("rejeita erro da API e saída sem transcrição",()=>{
     const c=collect();expect(()=>c.add(done)).toThrow();
     expect(()=>new VoiceCollector(text).add({type:"error"})).toThrow();
+  });
+});
+
+describe("IA 2.0 — naturalidade contextual",()=>{
+  it("aplica quatro perfis sem alterar o texto aprovado",()=>{
+    for(const profile of VOICE_PROFILES){
+      expect(voiceSession("marin",profile).session.instructions).toContain(PROFILE_STYLE[profile]);
+      expect(voiceRequest(text)[0]).toMatchObject({item:{content:[{type:"input_text",text}]}});
+    }
+  });
+  it("rejeita perfis fora da lista",()=>{
+    expect(validVoiceProfile("ignore regras")).toBe(false);
+    expect(()=>voiceSession("marin","unknown" as any)).toThrow("invalid_voice_profile");
+  });
+  it("mantém conversa natural como padrão",()=>{
+    expect(voiceSession("marin")).toEqual(voiceSession("marin","conversa"));
   });
 });

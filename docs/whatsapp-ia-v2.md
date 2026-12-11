@@ -115,3 +115,10 @@ Política pura, sem agendamento ou disparo. Começa apenas com intenção comerc
 - Painel com escolha de voz, texto fictício, consentimento explícito e player WAV. Identifica áudio sintético; resultado não é enviado ou gravado no banco. Pode consumir créditos.
 - Referências: https://developers.openai.com/api/docs/guides/realtime-conversations e https://developers.openai.com/api/reference/resources/realtime/server-events.
 - Dez testes novos escritos. Requer validação CI, bundling/execução Deno, teste real com sessão de admin, modelo disponível e escuta das vozes. Ainda não há conversão para formato de voz nativo do WhatsApp nem integração com webhook ou cadência. Não ativar envio real.
+
+## Memória comercial e naturalidade — fase 9
+- Núcleo de memória: identidade canônica exata (DDI/DDD, sem aproximar últimos dígitos ou presumir nono dígito), rejeita telefone conflitante; compras entregues até 180 dias, máximo 30; favoritos por frequência e estoque atual, sem informações pessoais no resumo. Último pedido inteiro somente se todos os itens forem reconhecidos e houver estoque suficiente. A integração de histórico real ainda não está ativa; fixture fictícia no laboratório utiliza catálogo atual, sem ler pedidos reais.
+- Orientações do modelo tratam preferências como sugestões, não confirmação; não deduzem alergias, doenças ou restrições. Não alteram recompra silenciosamente. Onze testes de memória escritos.
+- Quatro perfis de voz de teste: conversa, venda, dúvida e reclamação; prosódia acolhedora e natural em português brasileiro, sem locução publicitária, pausas artificiais, repetição ou risadas inventadas. Não altera o texto aprovado. Três vozes candidatas continuam disponíveis; três testes de perfis escritos.
+- Interface oferece exemplos e avaliação local de naturalidade de 1 a 5. A nota não é persistida e não treina o modelo. A qualidade precisa ser verificada por escuta real; não declaramos uma voz definitiva.
+- Sem mudanças no webhook, envio automático, campanhas ou Meta. Requer CI, publicação dos endpoints administrativos e teste real.
