@@ -288,6 +288,11 @@ function CustosMargensPage() {
     [data?.produtos],
   );
 
+  const custoTecnicoValido = (x: any) =>
+    Array.isArray(x.pendenciasCusto) && x.pendenciasCusto.length === 0 &&
+    [x.custoIngredientes, x.custoEmbalagem?.embalagem, x.custoEmbalagem?.etiqueta, x.custo, x.preco]
+      .every(v => typeof v === "number" && Number.isFinite(v) && v > 0);
+
   const mediaSegmento = (chave: string) => {
     let candidatos: any[] = [];
     if (chave.startsWith("marmita_")) {
@@ -318,6 +323,7 @@ function CustosMargensPage() {
       custo: custos.length ? custos.reduce((a, b) => a + b, 0) / custos.length : 0,
       venda: vendas.length ? vendas.reduce((a, b) => a + b, 0) / vendas.length : 0,
       produtos: candidatos.length,
+      pendencias: candidatos.filter(x => !custoTecnicoValido(x)).length,
     };
   };
 
@@ -480,6 +486,22 @@ function CustosMargensPage() {
   );
   const basicValidCount = technicalRows.filter(x => x.basicCostValid).length;
   const basicMean = basicValidCount ? technicalRows.filter(x => x.basicCostValid).reduce((sum, x) => sum + x.margem, 0) / basicValidCount : null;
+  // A DRE nova não pode usar uma média aparentemente válida se houver
+  // produtos ativos sem custo confiável em qualquer faixa do mix utilizado.
+  const dreCostIssues = faixas.filter(f => f.quantidade > 0).map(f => ({
+    nome: f.nome, ...mediaSegmento(f.chave),
+  })).filter(f => f.produtos === 0 || f.pendencias > 0);
+  const dreMixValid = Number.isSafeInteger(volumeSeguro) && volumeSeguro > 0 &&
+    pesosMix.every(x => Number.isFinite(x.percentualAtual) && x.percentualAtual >= 0) &&
+    faixas.every(f => Number.isSafeInteger(f.quantidade) && f.quantidade >= 0) &&
+    faixas.reduce((sum, f) => sum + f.quantidade, 0) === volumeSeguro;
+  const dreExpensesValid = despesasAtivas.length > 0 && despesasAtivas.every(x => {
+    const current = valorDespesa(x, "valor_mensal");
+    const planned = valorDespesa(x, "valor_ideal");
+    const valid = (v: unknown) => v != null && String(v).trim() !== "" && Number.isFinite(Number(v)) && Number(v) >= 0;
+    return valid(current) && (planned == null || String(planned).trim() === "" || valid(planned));
+  });
+
 
   const salvarDespesa = async (item: any) => {
     const patch = edicoesDespesas[item.id];
@@ -811,9 +833,15 @@ function CustosMargensPage() {
               </label>
             </div>
             <p className="mt-2 text-xs text-gray-500">Inclua somente impostos, taxas e despesas ainda não contabilizados no cenário original. Campos locais de simulação, não gravados no banco. Informe zero se não houver valores adicionais.</p>
-            {isLoading || error || !data || !mixAtual.length || !Number.isFinite(somaMix) || somaMix <= 0 || volumeSeguro <= 0 ||
+            {isLoading || error || !data || !mixAtual.length || !Number.isFinite(somaMix) || somaMix <= 0 || !dreMixValid || !dreExpensesValid || dreCostIssues.length > 0 ||
               faixas.some(f => f.quantidade > 0 && (![f.custoReal, f.custoIdeal, f.vendaReal, f.vendaIdeal].every(v => Number.isFinite(v) && v > 0))) ? (
-              <p role="status" className="mt-4 text-sm text-amber-800">Dados insuficientes para demonstrar o resultado projetado. Confira mix, preços, custos e volume.</p>
+              <div role="status" className="mt-4 text-sm text-amber-800">
+                <p>Resultado projetado suspenso até conferir os dados necessários.</p>
+                {dreCostIssues.length > 0 && <ul className="mt-2 list-disc pl-5">{dreCostIssues.map(f => <li key={f.nome}>{f.nome}: {f.produtos === 0 ? "sem produtos ativos" : f.pendencias + " de " + f.produtos + " variações com custo ou preço pendente"}</li>)}</ul>}
+                {!dreMixValid && <p>Confira o volume e os percentuais do mix.</p>}
+                {!dreExpensesValid && <p>Confira as despesas fixas cadastradas.</p>}
+                <p>Consulte a aba Custos por produto para revisar as fichas.</p>
+              </div>
             ) : (
               <div className="mt-4 overflow-x-auto">
                 <table className="w-full text-left text-sm">
