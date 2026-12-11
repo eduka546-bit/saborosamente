@@ -128,3 +128,11 @@ Política pura, sem agendamento ou disparo. Começa apenas com intenção comerc
 - A consulta de linhas ocorre apenas após validar os IDs de pedidos pertencentes ao número; gramatura ausente/ambígua, linha duplicada, falta de estoque ou truncamento não geram repetição parcial silenciosa.
 - Adaptador Supabase interno e somente leitura, sem alterações de tabelas ou pedidos. Verificado o schema das colunas necessárias sem ler registros pessoais. Nove testes novos escritos.
 - Ainda não conectado ao endpoint, webhook ou agente. Antes de disponibilizar histórico real, comprovar posse do número via mensagem de desafio recente e consentimento explícito do participante; autodeclaração administrativa não comprova posse. Testes atuais são sintéticos. Não ativar envio.
+
+## Prova de posse do número — fase 11
+- Desafio aleatório de 128 bits, hash SHA-256, validade de até dez minutos, limitado à validade da autorização individual. O participante copia a mensagem de verificação pelo próprio WhatsApp; não há disparo de código ou custo de mensagem iniciada pela empresa.
+- Captura aceita somente evento original textual do número exato, conta comercial correta, timestamp e ID Meta válidos, após autenticação HMAC do webhook. Não confiar em histórico editável de conversa nem deduplicação como prova isolada: a tabela de dedupe não guarda o conteúdo original e o handler legado pode associar IDs extras ao primeiro remetente do lote.
+- Prova vinculada ao administrador autenticado, número, revisão e expiração do piloto. Novo desafio/revisão ou desligamento invalidam o acesso. O código não é enviado ao modelo. O fluxo exige consentimento explícito.
+- Portas de armazenamento requerem compare-and-set atômico contra revisão atual, desafio pendente, validade e ausência de prova anterior. Implementação em banco e integração ao webhook assinado ainda pendentes. Não instalar a captura antes de garantir que não altera outros fluxos.
+- 15 testes sintéticos escritos, incluindo concorrência com store em memória, troca de número/admin, conta Meta errada, expiração, repetição e revogação. Não são testes de concorrência do banco real.
+- Nenhuma modificação no banco ou função de produção nesta fase. Histórico real não acessado. A integração do histórico deve revalidar prova antes de ler e antes de retornar a prévia. 
