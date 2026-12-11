@@ -3,6 +3,7 @@ import { Bot, Loader2, RotateCcw, Send, ShieldCheck } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Result, Turn } from "@/lib/whatsapp-ia-v2/core";
 import { WhatsAppIAV2Pilot } from "./WhatsAppIAV2Pilot";
+import { WhatsAppIAV2Voice } from "./WhatsAppIAV2Voice";
 
 type Entry = { role: "customer" | "assistant" | "system"; text: string; meta?: string };
 const examples = [
@@ -127,6 +128,7 @@ export function WhatsAppIAV2Simulator({ dark }: { dark: boolean }) {
         {diagnostics && <div className="text-xs space-y-1"><p>Catálogo conectado: {diagnostics.availableVariants} variantes disponíveis</p><p>Preços: {diagnostics.priceSource}</p><p>Chave do modelo: {diagnostics.modelConfigured ? "configurada (respostas ainda precisam de teste)" : "não configurada"}</p><p>Laboratório: {diagnostics.simulatorEnabled ? "habilitado" : "pausado"}</p></div>}
       </div>
       <WhatsAppIAV2Pilot dark={dark}/>
+      <WhatsAppIAV2Voice dark={dark}/>
       <label className="flex gap-2 items-start text-sm">
         <input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} disabled={busy}/>
         Utilizarei apenas mensagens fictícias, sem dados pessoais.
