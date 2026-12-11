@@ -163,6 +163,51 @@ function InteligenciaPage() {
   }).sort((a,b) => a.days - b.days);
   const visibleStock = stockSizes.filter(s => stockFilter === "todos" || (stockFilter === "alertas" ? s.status !== "Normal" : s.status === stockFilter));
 
+  const [selectedBuyer, setSelectedBuyer] = useState("");
+  const buyerHistoryQuery = useQuery({
+    queryKey: ["intel-historico-conta-90d", selectedBuyer],
+    enabled: Boolean(selectedBuyer),
+    queryFn: async () => {
+      const since = new Date(Date.now() - 90 * 86400000).toISOString();
+      const orders = new Map<string, string>();
+      for (let offset = 0; ; offset += 500) {
+        const { data, error } = await supabase.from("pedidos").select("id,created_at")
+          .eq("user_id", selectedBuyer).eq("status", "entregue").gte("created_at", since)
+          .order("id").range(offset, offset + 499);
+        if (error) throw error;
+        for (const row of data ?? []) orders.set(row.id, row.created_at);
+        if (!data || data.length < 500) break;
+      }
+      const items = new Map<string, { produto_id: string | null; quantidade: number; observacao: string | null }>();
+      const ids = [...orders.keys()];
+      for (let start = 0; start < ids.length; start += 50) {
+        for (let offset = 0; ; offset += 500) {
+          const { data, error } = await supabase.from("pedido_itens").select("id,produto_id,quantidade,observacao")
+            .in("pedido_id", ids.slice(start, start + 50)).order("id").range(offset, offset + 499);
+          if (error) throw error;
+          for (const row of data ?? []) items.set(row.id, row);
+          if (!data || data.length < 500) break;
+        }
+      }
+      return { dates: [...orders.values()], items: [...items.values()] };
+    },
+  });
+  const history = buyerHistoryQuery.data;
+  const purchaseDays = [...new Set((history?.dates ?? []).filter(d => Number.isFinite(Date.parse(d))).map(d =>
+    new Date(Date.parse(d) - 3 * 3600000).toISOString().slice(0,10)
+  ))].sort();
+  const purchaseInterval = purchaseDays.length >= 3 ? (Date.parse(purchaseDays[purchaseDays.length-1]) - Date.parse(purchaseDays[0])) / 86400000 / (purchaseDays.length-1) : null;
+  const favorites = new Map<string, number>();
+  let omittedHistory = 0;
+  for (const item of history?.items ?? []) {
+    const size = item.observacao?.match(/Peso:\s*(200|300|400)\s*g\b/i)?.[1];
+    const key = item.produto_id + ":" + size + "g";
+    if (!size || !knownSizes.has(key) || !Number.isInteger(item.quantidade) || item.quantidade <= 0) { omittedHistory++; continue; }
+    favorites.set(key, (favorites.get(key) ?? 0) + item.quantidade);
+  }
+  const favoriteRows = stockSizes.filter(s => favorites.has(s.id)).map(s => ({ ...s, bought: favorites.get(s.id) ?? 0 })).sort((a,b)=>b.bought-a.bought);
+  const availableFavorites = favoriteRows.filter(s => s.stock != null && s.stock > 0).slice(0,5);
+
   const funilQuery = useQuery({
     queryKey: ["intel-funil-30d"],
     queryFn: async () => {
@@ -478,6 +523,30 @@ function InteligenciaPage() {
           </article>
         </div>
         <p className="mt-3 text-xs text-[#62766b]">Não é uma DRE. Benefícios são exibidos separadamente, sem nova dedução no valor dos pedidos. Despesas cadastradas não comprovam pagamentos. Não calcula lucro nem causalidade das promoções.</p>
+      </section>
+
+      <section className="rounded-2xl border bg-white p-5">
+        <h2 className="text-lg font-black text-[#173a2d]">Histórico individual e sugestões de recompra</h2>
+        <p className="text-sm text-[#62766b]">Últimos 90 dias de pedidos entregues vinculados à conta selecionada. Sem associação por nome ou telefone.</p>
+        <select aria-label="Selecionar cliente" value={selectedBuyer} onChange={e=>setSelectedBuyer(e.target.value)} disabled={!segmentosQuery.isSuccess || segmentosQuery.isError} className="mt-3 max-w-full rounded-lg border p-2 text-sm">
+          <option value="">Selecione uma conta</option>
+          {registeredBuyers.filter(b=>b.user_id).map(b=><option key={b.user_id} value={b.user_id}>{b.nome || "Cliente"} · {String(b.user_id).slice(0,8)}</option>)}
+        </select>
+        {selectedBuyer && (buyerHistoryQuery.isSuccess && !buyerHistoryQuery.isError && history ? <>
+          <div className="my-4 grid gap-3 sm:grid-cols-3">
+            <article className="rounded-xl border p-3"><p className="text-xs">Pedidos entregues</p><b className="text-xl">{history.dates.length}</b></article>
+            <article className="rounded-xl border p-3"><p className="text-xs">Dias distintos de compra</p><b className="text-xl">{purchaseDays.length}</b></article>
+            <article className="rounded-xl border p-3"><p className="text-xs">Intervalo médio entre dias de compra</p><b className="text-xl">{purchaseInterval === null ? "Histórico insuficiente" : purchaseInterval.toFixed(1) + " dias"}</b></article>
+          </div>
+          {stockSizesQuery.isSuccess && !stockSizesQuery.isError ? <>
+            <h3 className="font-bold">Preferências identificadas</h3>
+            <div className="max-h-64 overflow-auto"><table className="w-full text-sm text-left"><thead><tr className="border-b"><th className="p-2">Sabor</th><th className="p-2">Tamanho</th><th className="p-2">Comprados</th><th className="p-2">Saldo</th></tr></thead><tbody>
+            {favoriteRows.map(s=><tr key={s.id} className="border-b"><td className="p-2">{s.name}</td><td className="p-2">{s.size}</td><td className="p-2">{s.bought}</td><td className="p-2">{s.stock ?? "—"}</td></tr>)}</tbody></table></div>
+            <h3 className="mt-4 font-bold">Sugestões disponíveis no estoque consultado</h3>
+            {availableFavorites.length ? <ul className="mt-2 list-disc pl-5 text-sm">{availableFavorites.map(s=><li key={s.id}>{s.name} · {s.size} · {s.stock} un.</li>)}</ul> : <p className="text-sm text-gray-500">Nenhuma preferência identificada com saldo positivo.</p>}
+            <p className="mt-3 text-xs text-amber-800">{omittedHistory} linhas excluídas por ausência de vínculo, tamanho ou controle de estoque. Combos não desmembrados não entram nas sugestões. Saldo não é reserva; confira antes de ofertar. Nenhum envio automático.</p>
+          </> : <p className="text-sm">Estoque indisponível; sugestões suspensas.</p>}
+        </> : <p role="status" className="mt-3 text-sm">Histórico indisponível ou em carregamento.</p>)}
       </section>
 
       <section className="rounded-2xl border bg-white p-5">
