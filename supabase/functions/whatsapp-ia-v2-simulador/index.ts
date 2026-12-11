@@ -5,6 +5,10 @@ import { createModel } from "../../../src/lib/whatsapp-ia-v2/model.ts";
 import { fictionalPurchaseMemory, purchaseMemoryContext } from "../../../src/lib/whatsapp-ia-v2/purchase-memory.ts";
 import { transcribeRecording } from "../../../src/lib/whatsapp-ia-v2/transcription.ts";
 import { parsePilotConfig, maskPilotNumber } from "../../../src/lib/whatsapp-ia-v2/pilot-config.ts";
+import { startPossession, authorizedHistorySender } from "../../../src/lib/whatsapp-ia-v2/pilot-possession-flow.ts";
+import { isChallengeText } from "../../../src/lib/whatsapp-ia-v2/pilot-possession.ts";
+import { createPossessionStore } from "../_shared/whatsapp-ia-v2-possession-store.ts";
+import { loadVerifiedPurchaseHistory } from "../_shared/whatsapp-ia-v2-purchase-history.ts";
 
 // Isolated ADMIN-ONLY simulator. No real customer lookup, WhatsApp API,
 // order creation, persistence, or automatic deployment.
@@ -79,6 +83,20 @@ Deno.serve(async (req) => {
       } catch { return json({error:"Não foi possível transcrever a gravação de teste. Confira o formato e tente novamente."},422); }
     }
     if (size > 64_000) return json({error:"Entrada muito grande."},413);
+    // Proof feature remains disabled until the migration and signed capture are validated.
+    const possessionEnabled = Deno.env.get("WHATSAPP_IA_V2_POSSESSION_ENABLED") === "true";
+    if (["pilot_challenge","pilot_proof_status"].includes(body?.mode)) {
+      if (!possessionEnabled) return json({error:"Verificação de posse ainda indisponível."},503);
+      if (body.ownNumberConfirmed !== true || body.historyConsent !== true)
+        return json({error:"Confirme seu número e autorize a consulta ao histórico de compras."},400);
+      const store=createPossessionStore(db);
+      if(body.mode==="pilot_challenge"){
+        const challenge=await startPossession(auth.user.id,true,store);
+        return json({challenge,sent:false,createdOrder:false});
+      }
+      const verified=await authorizedHistorySender(auth.user.id,true,store);
+      return json({verified:!!verified,sent:false,createdOrder:false});
+    }
     // Separate, explicitly opted-in test of the administrator's own number.
     // No WhatsApp sending, no order creation, no webhook changes.
     if (["pilot_status","pilot_config","pilot_preview"].includes(body?.mode)) {
@@ -120,13 +138,30 @@ Deno.serve(async (req) => {
       const age = Date.now()-Date.parse(String(last?.timestamp));
       if (last?.role !== "user" || last.automatica_externa === true || last.media_type ||
           last.media_path || last.whatsapp_media_id || typeof last.whatsapp_message_id !== "string" ||
-          !last.whatsapp_message_id.startsWith("wamid.") || !validText(last.content) ||
+          !last.whatsapp_message_id.startsWith("wamid.") || !validText(last.content) || isChallengeText(last.content) ||
           !Number.isFinite(age) || age < 0 || age > 5*60_000)
         return json({error:"Envie uma nova mensagem de texto fictícia pelo seu WhatsApp e tente novamente em até 5 minutos."},409);
+      let historySender:string|null=null;
+      if(body.historyConsent===true){
+        if(!possessionEnabled)return json({error:"Histórico real ainda indisponível."},503);
+        historySender=await authorizedHistorySender(auth.user.id,true,createPossessionStore(db));
+        if(historySender!==current.number)return json({error:"Verifique a posse do seu número primeiro."},403);
+      }
       const result = await previewV2({conversationId:"own-number-preview",
         messages:[{id:"own-test",kind:"text",text:last.content}],history:[],
         humanActive:false,automaticExternal:false,marketingOptOut:true,voiceEnabled:false,preference:"text"
-      }, {now:Date.now,loadFacts:()=>loadV2Facts(db),propose:createModel({
+      }, {now:Date.now,loadFacts:async()=>{
+          const facts=await loadV2Facts(db);
+          if(historySender){
+            const confirmedSender=await authorizedHistorySender(auth.user.id,true,createPossessionStore(db));
+            if(confirmedSender!==historySender)throw Error("proof_changed");
+            const memory=await loadVerifiedPurchaseHistory(db,historySender,facts.products,Date.now());
+            const stillAuthorized=await authorizedHistorySender(auth.user.id,true,createPossessionStore(db));
+            if(stillAuthorized!==historySender)throw Error("proof_changed");
+            facts.customerSummary=purchaseMemoryContext(memory);
+          }
+          return facts;
+        },propose:createModel({
         apiKey:modelKey,model:Deno.env.get("WHATSAPP_IA_V2_MODEL")
       })});
       const {data:check,error:checkError} = await db.from("whatsapp_ia_v2_pilot_settings")
@@ -141,6 +176,8 @@ Deno.serve(async (req) => {
       if(latest.error || latestGlobal.error || latestGlobal.data?.ativo !== false || latest.data?.modo !== conv.modo ||
         JSON.stringify(latest.data?.mensagens) !== JSON.stringify(conv.mensagens))
         return json({error:"A conversa mudou durante o teste; prévia descartada."},409);
+      if(historySender && await authorizedHistorySender(auth.user.id,true,createPossessionStore(db))!==historySender)
+        return json({error:"Verificação alterada; prévia descartada."},409);
       return json({pilotPreview:true,sent:false,createdOrder:false,result});
     }
     // Administrative diagnostics never calls the model or exposes raw records.
