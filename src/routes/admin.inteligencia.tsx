@@ -145,7 +145,7 @@ function InteligenciaPage() {
       ? [{ size: "200g", stock: p.estoque_200g, low: 4, urgent: 3 }, { size: "300g", stock: p.estoque_300g, low: 7, urgent: 5 }, { size: "400g", stock: p.estoque_400g, low: 7, urgent: 5 }]
       : tipo === "sopa" ? [{ size: "400g", stock: p.estoque_400g, low: 7, urgent: 5 }]
       : tipo === "complemento" || tipo === "bebida" ? [{ size: tipo === "complemento" ? "150g" : "UN", stock: p.estoque_200g, low: 7, urgent: 5 }] : [];
-    return sizes.map(s => ({ ...s, id: p.id + ":" + s.size, name: p.nome, status: s.stock == null || s.stock < 0 ? "Conferir" : s.stock === 0 ? "Zerado" : s.stock <= s.urgent ? "Urgente" : s.stock <= s.low ? "Baixo" : "Normal" }));
+    return sizes.map(s => ({ ...s, id: p.id + ":" + s.size, name: p.nome, type: tipo, status: s.stock == null || s.stock < 0 ? "Conferir" : s.stock === 0 ? "Zerado" : s.stock <= s.urgent ? "Urgente" : s.stock <= s.low ? "Baixo" : "Normal" }));
   });
   const knownSizes = new Set(stockSizes.map(s => s.id));
   const salesBySize = new Map<string, number>();
@@ -164,6 +164,8 @@ function InteligenciaPage() {
   const visibleStock = stockSizes.filter(s => stockFilter === "todos" || (stockFilter === "alertas" ? s.status !== "Normal" : s.status === stockFilter));
 
   const [selectedBuyer, setSelectedBuyer] = useState("");
+  const [comboSize, setComboSize] = useState("300g");
+  const [comboQuantity, setComboQuantity] = useState(5);
   const buyerHistoryQuery = useQuery({
     queryKey: ["intel-historico-conta-90d", selectedBuyer],
     enabled: Boolean(selectedBuyer),
@@ -207,6 +209,23 @@ function InteligenciaPage() {
   }
   const favoriteRows = stockSizes.filter(s => favorites.has(s.id)).map(s => ({ ...s, bought: favorites.get(s.id) ?? 0 })).sort((a,b)=>b.bought-a.bought);
   const availableFavorites = favoriteRows.filter(s => s.stock != null && s.stock > 0).slice(0,5);
+  const comboCandidates = favoriteRows.filter(s => s.type === "marmita" && s.size === comboSize && Number.isInteger(s.stock) && Number(s.stock) > 0);
+  const comboAllocation = new Map<string, number>();
+  let comboRemaining = comboQuantity;
+  while (comboRemaining > 0) {
+    let allocated = false;
+    for (const candidate of comboCandidates) {
+      if (comboRemaining === 0) break;
+      const current = comboAllocation.get(candidate.id) ?? 0;
+      if (current >= Number(candidate.stock)) continue;
+      comboAllocation.set(candidate.id, current + 1);
+      comboRemaining--;
+      allocated = true;
+    }
+    if (!allocated) break;
+  }
+  const comboRows = comboCandidates.filter(s => comboAllocation.has(s.id));
+
 
   const funilQuery = useQuery({
     queryKey: ["intel-funil-30d"],
@@ -544,6 +563,21 @@ function InteligenciaPage() {
             {favoriteRows.map(s=><tr key={s.id} className="border-b"><td className="p-2">{s.name}</td><td className="p-2">{s.size}</td><td className="p-2">{s.bought}</td><td className="p-2">{s.stock ?? "—"}</td></tr>)}</tbody></table></div>
             <h3 className="mt-4 font-bold">Sugestões disponíveis no estoque consultado</h3>
             {availableFavorites.length ? <ul className="mt-2 list-disc pl-5 text-sm">{availableFavorites.map(s=><li key={s.id}>{s.name} · {s.size} · {s.stock} un.</li>)}</ul> : <p className="text-sm text-gray-500">Nenhuma preferência identificada com saldo positivo.</p>}
+            <div className="mt-5 rounded-xl border p-4">
+              <h3 className="font-black">Montar sugestão de combo personalizado</h3>
+              <p className="text-xs text-[#62766b]">Simulação de refeições preferidas com saldo positivo; sem preços, reserva ou criação de pedido.</p>
+              <div className="my-3 flex flex-wrap gap-3">
+                <select aria-label="Gramatura do combo" value={comboSize} onChange={e=>setComboSize(e.target.value)} className="rounded-lg border p-2 text-sm">
+                  {["200g","300g","400g"].map(size=><option key={size} value={size}>{size}</option>)}
+                </select>
+                <select aria-label="Quantidade de refeições" value={comboQuantity} onChange={e=>setComboQuantity(Number(e.target.value))} className="rounded-lg border p-2 text-sm">
+                  {[5,10,20].map(q=><option key={q} value={q}>{q} refeições</option>)}
+                </select>
+              </div>
+              <p role="status" className="text-sm font-bold">{comboRemaining === 0 ? "Sugestão completa" : "Sugestão incompleta: faltam " + comboRemaining + " refeições entre as preferências disponíveis"}</p>
+              <ul className="mt-2 space-y-1 text-sm">{comboRows.map(s=><li key={s.id}>{comboAllocation.get(s.id)} × {s.name} · {s.size}</li>)}</ul>
+              <p className="mt-3 text-xs text-amber-800">Distribuição alternada por ordem de preferência. Confira disponibilidade comercial e regras de preço antes de oferecer. Não substitui o Monte seu Combo.</p>
+            </div>
             <p className="mt-3 text-xs text-amber-800">{omittedHistory} linhas excluídas por ausência de vínculo, tamanho ou controle de estoque. Combos não desmembrados não entram nas sugestões. Saldo não é reserva; confira antes de ofertar. Nenhum envio automático.</p>
           </> : <p className="text-sm">Estoque indisponível; sugestões suspensas.</p>}
         </> : <p role="status" className="mt-3 text-sm">Histórico indisponível ou em carregamento.</p>)}
