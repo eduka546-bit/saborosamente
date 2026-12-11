@@ -10,13 +10,15 @@ const valid: PilotState = {
 describe("IA V2 — piloto restrito", () => {
   it("permite apenas combinação explícita de todas as proteções", () => {
     expect(eligiblePilot(valid)).toBe(true);
+    expect(eligiblePilot({...valid,type:"audio"})).toBe(true);
+    expect(eligiblePilot({...valid,type:"voice"})).toBe(true);
   });
   it.each([
     { enabled: false }, { allowedNumber: undefined }, { allowedNumber: "" },
     { allowedNumber: "47999990000" }, { sender: "47999990000" },
     { sender: "5547999990001" }, { globalActive: true },
     { conversationMode: "humano" }, { conversationMode: undefined },
-    { type: "audio" }, { messageId: "" }, { dedupeConfirmed: false },
+    { type: "image" }, { messageId: "" }, { dedupeConfirmed: false },
     { automaticExternal: true }, { batchSenders: [] },
     { batchSenders: ["5547999990000", "5547999990001"] },
   ])("bloqueia cenário inseguro %j", (patch) => {
