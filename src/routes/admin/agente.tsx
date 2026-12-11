@@ -757,7 +757,8 @@ function PainelConfig({ dark, config, setConfig, saveConfig, saving, onClose, on
         <button onClick={onClose} className={`p-1.5 rounded-full hover:bg-black/10 ${t.text}`}>
           <ChevronLeft size={20} />
         </button>
-        <span className={`font-semibold text-base ${t.text}`}>Configurações</span>
+        <div className="flex-1 min-w-0"><div className={`font-semibold text-base ${t.text}`}>Configurações do WhatsApp</div><div className={`text-xs ${t.textSub}`}>IA 2.0 · testes e atendimento</div></div>
+        <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${config?.ativo===true?(dark?"bg-emerald-900 text-emerald-200":"bg-emerald-100 text-emerald-800"):config?.ativo===false?(dark?"bg-[#34434c] text-[#e9edef]":"bg-slate-200 text-slate-800"):t.textSub}`}>{config?.ativo===true?"IA atual ativa":config?.ativo===false?"IA geral pausada":"Status indisponível"}</span>
       </div>
 
       {/* Tabs */}
