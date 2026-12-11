@@ -96,10 +96,10 @@ function CustosMargensPage() {
         supabase.from("cozinha_receitas").select("id,produto_id,preparacoes,margem_custo_percentual,margem_custo_ideal_percentual"),
         supabase
           .from("cozinha_receita_itens")
-          .select("receita_id,ingrediente_id,preparacao_id,gramas_personalizada,gramas_200,gramas_300,gramas_400,operacao_producao,fator_producao"),
+          .select("id,receita_id,ingrediente_id,preparacao_id,gramas_personalizada,gramas_200,gramas_300,gramas_400,operacao_producao,fator_producao"),
         supabase
           .from("cozinha_receita_montagem_itens")
-          .select("receita_id,nome,gramas_150,gramas_200,gramas_300,gramas_400"),
+          .select("id,receita_id,nome,gramas_150,gramas_200,gramas_300,gramas_400"),
         supabase.from("cozinha_ingredientes").select("id,nome,unidade_medida,custo_por_kg,custo_por_unidade,tipo_rendimento,quebra_percentual,fator_rendimento"),
         supabase.from("cozinha_preparacoes").select("id,nome,rendimento_final_g"),
         supabase
@@ -215,7 +215,7 @@ function CustosMargensPage() {
         const positivas = linhas.filter(l => Number(l[campo]) > 0);
         if (!positivas.length) pendencias.push("Sem componentes com quantidade positiva");
         for (const m of montagem) {
-          if (Number(m["gramas_" + tam]) > 0 && !linhas.some(l => l.id === m.id)) {
+          if (Number(m["gramas_" + tam]) > 0 && !linhas.some(l => m.id != null && l.id === m.id)) {
             pendencias.push("Montagem sem vínculo de custo confirmado: " + m.nome);
           }
         }
