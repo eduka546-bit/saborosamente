@@ -1,3 +1,4 @@
+import { distribuirComboSugerido } from "@/lib/gestao-combos";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -282,20 +283,7 @@ function InteligenciaPage() {
   const favoriteRows = stockSizes.filter(s => favorites.has(s.id)).map(s => ({ ...s, bought: favorites.get(s.id) ?? 0 })).sort((a,b)=>b.bought-a.bought);
   const availableFavorites = favoriteRows.filter(s => s.stock != null && s.stock > 0).slice(0,5);
   const comboCandidates = favoriteRows.filter(s => s.type === "marmita" && s.size === comboSize && Number.isInteger(s.stock) && Number(s.stock) > 0);
-  const comboAllocation = new Map<string, number>();
-  let comboRemaining = comboQuantity;
-  while (comboRemaining > 0) {
-    let allocated = false;
-    for (const candidate of comboCandidates) {
-      if (comboRemaining === 0) break;
-      const current = comboAllocation.get(candidate.id) ?? 0;
-      if (current >= Number(candidate.stock)) continue;
-      comboAllocation.set(candidate.id, current + 1);
-      comboRemaining--;
-      allocated = true;
-    }
-    if (!allocated) break;
-  }
+  const { allocation: comboAllocation, remaining: comboRemaining } = distribuirComboSugerido(comboCandidates, comboQuantity);
   const comboRows = comboCandidates.filter(s => comboAllocation.has(s.id));
 
 
