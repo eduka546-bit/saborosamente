@@ -2695,6 +2695,7 @@ Deno.serve(async (req: Request) => {
                 },
               };
             };
+            let deliveredFormat="text";
             const result = await runPilot(await reload(), {
               now: Date.now, loadFacts: () => loadV2Facts(supabase),
               propose: createModel({ apiKey: OPENAI_API_KEY, model: Deno.env.get("WHATSAPP_IA_V2_MODEL") }),
@@ -2706,12 +2707,12 @@ Deno.serve(async (req: Request) => {
                    latest.messages.at(-1)?.whatsapp_message_id!==msg.id)return false;
                 return sendWhatsAppMessage(telefone, reply);
               },
-              sendAudio: async (sender,reply) => {
+              sendAudio: async (sender,reply,deadline) => {
                 if(sender!==telefone||!inboundAudio)return "not_sent";
                 const initial=await reload();
                 const unchanged=async()=>{
                   const latest=await reload();
-                  return latest.state.enabled&&!latest.state.globalActive&&latest.state.conversationMode==="ia"&&
+                  return Date.now()<=deadline&&latest.state.enabled&&!latest.state.globalActive&&latest.state.conversationMode==="ia"&&
                     latest.messages.at(-1)?.whatsapp_message_id===msg.id&&
                     JSON.stringify(initial.messages)===JSON.stringify(latest.messages);
                 };
@@ -2738,11 +2739,12 @@ Deno.serve(async (req: Request) => {
                 }catch{return "not_sent";}
                 if(!await unchanged())return "not_sent";
                 const accepted=await postWhatsApp({messaging_product:"whatsapp",to:telefone,type:"audio",audio:{id:mediaId}},"pilotAudio");
+                if(accepted)deliveredFormat="audio";
                 return accepted?"accepted":"uncertain";
               },
               record: async (reply) => { await appendMensagem(conversaEntrada.id, [], { role: "assistant", content: reply }); },
             });
-            await registrarEvento("ia_v2_piloto", telefone, conversaEntrada.id, { resultado: result });
+            await registrarEvento("ia_v2_piloto", telefone, conversaEntrada.id, { resultado: result, entrada: inboundAudio?"audio":"text", formato: result==="accepted"?deliveredFormat:null });
             return new Response("OK", { status: 200 });
           }
         } catch {
