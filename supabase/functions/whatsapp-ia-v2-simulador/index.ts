@@ -2,6 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.117.2";
 import { previewV2, type Incoming, type Turn } from "../../../src/lib/whatsapp-ia-v2/core.ts";
 import { loadV2Facts } from "../_shared/whatsapp-ia-v2-facts.ts";
 import { createModel } from "../../../src/lib/whatsapp-ia-v2/model.ts";
+import { fictionalPurchaseMemory, purchaseMemoryContext } from "../../../src/lib/whatsapp-ia-v2/purchase-memory.ts";
 import { transcribeRecording } from "../../../src/lib/whatsapp-ia-v2/transcription.ts";
 import { parsePilotConfig, maskPilotNumber } from "../../../src/lib/whatsapp-ia-v2/pilot-config.ts";
 
@@ -173,7 +174,9 @@ Deno.serve(async (req) => {
       now: Date.now,
       propose: createModel({ apiKey: modelKey, model: Deno.env.get("WHATSAPP_IA_V2_MODEL") }),
       loadFacts: async () => {
-        return await loadV2Facts(db);
+        const facts = await loadV2Facts(db);
+        if (body.fictionalReturningCustomer === true) facts.customerSummary = purchaseMemoryContext(fictionalPurchaseMemory(facts.products));
+        return facts;
       },
     });
     return json({ simulation: true, sent: false, createdOrder: false, result });
