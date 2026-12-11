@@ -81,3 +81,32 @@ describe("IA V2 — execução do piloto",()=>{
       .toEqual([{role:"customer",text:"Oi"},{role:"assistant",text:"Olá"}]);
   });
 });
+
+describe("IA V2 — piloto com áudio",()=>{
+  const audio: PilotSnapshot={...snapshot,state:{...snapshot.state,type:"audio"},
+    messages:[{...snapshot.messages[0],media_type:"audio",pilot_transcribed:true}]};
+  const audioProposal={...proposal,format:"audio"};
+  it("não interpreta placeholder de áudio sem transcrição",async()=>{
+    const p=setup();
+    expect(await runPilot({...audio,messages:[{...audio.messages[0],pilot_transcribed:false}]},p)).toBe("not_eligible");
+    expect(p.propose).not.toHaveBeenCalled();
+  });
+  it("envia voz uma vez quando áudio é permitido",async()=>{
+    const sendAudio=vi.fn(async()=>"accepted" as const);
+    const p=setup({reload:async()=>audio,propose:async()=>audioProposal,sendAudio});
+    expect(await runPilot(audio,p)).toBe("accepted");expect(sendAudio).toHaveBeenCalledOnce();expect(p.send).not.toHaveBeenCalled();
+  });
+  it("usa texto se voz não foi enviada",async()=>{
+    const p=setup({reload:async()=>audio,propose:async()=>audioProposal,sendAudio:async()=>"not_sent"});
+    expect(await runPilot(audio,p)).toBe("accepted");expect(p.send).toHaveBeenCalledOnce();
+  });
+  it("não duplica envio incerto",async()=>{
+    const p=setup({reload:async()=>audio,propose:async()=>audioProposal,sendAudio:async()=>"uncertain"});
+    expect(await runPilot(audio,p)).toBe("uncertain");expect(p.send).not.toHaveBeenCalled();
+  });
+  it("mantém preço por escrito",async()=>{
+    const sendAudio=vi.fn(async()=>"accepted" as const);
+    const p=setup({reload:async()=>audio,propose:async()=>({...audioProposal,text:"O preço é R$ 22,90."}),sendAudio});
+    expect(await runPilot(audio,p)).toBe("accepted");expect(sendAudio).not.toHaveBeenCalled();expect(p.send).toHaveBeenCalledOnce();
+  });
+});
