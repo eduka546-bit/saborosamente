@@ -54,6 +54,9 @@ import { WhatsAppOrderDialog } from "@/components/admin/WhatsAppOrderDialog";
 import { WhatsAppHistoricoImport } from "@/components/admin/WhatsAppHistoricoImport";
 import { WhatsAppIAAssistant } from "@/components/admin/WhatsAppIAAssistant";
 import { WhatsAppIAV2Simulator } from "@/components/admin/WhatsAppIAV2Simulator";
+import { WhatsAppIAV2Voice } from "@/components/admin/WhatsAppIAV2Voice";
+import { WhatsAppIAV2Pilot } from "@/components/admin/WhatsAppIAV2Pilot";
+import "@/components/admin/whatsapp-ia-v2-panel.css";
 import { WhatsAppIAAudit } from "@/components/admin/WhatsAppIAAudit";
 import { WhatsAppCampaignActions, WhatsAppTrainingCenter } from "@/components/admin/WhatsAppIASettings";
 import type { CatalogOrderItem } from "@/lib/whatsapp-catalog";
@@ -565,7 +568,10 @@ function PainelConfig({ dark, config, setConfig, saveConfig, saving, onClose, on
   const t = dark ? DARK : LIGHT;
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [tab, setTab] = useState<"instrucoes" | "modulos" | "arquivos" | "webhook" | "simulador" | "simulador-v2" | "auditoria" | "treinamento" | "botoes">("simulador");
+  type SettingsTab = "instrucoes" | "modulos" | "arquivos" | "webhook" | "simulador" | "simulador-v2" | "auditoria" | "treinamento" | "botoes" | "voz-v2" | "piloto-v2";
+  const [tab, setTab] = useState<SettingsTab>("simulador-v2");
+  const advancedTabs: SettingsTab[] = ["instrucoes","modulos","arquivos","webhook","simulador","auditoria"];
+  const advanced = advancedTabs.includes(tab);
   const [uploading, setUploading] = useState(false);
   const [novoArquivo, setNovoArquivo] = useState({ nome: "", descricao: "", tipo: "imagem" });
   const [arquivoSelecionado, setArquivoSelecionado] = useState<File | null>(null);
@@ -728,15 +734,20 @@ function PainelConfig({ dark, config, setConfig, saveConfig, saving, onClose, on
   };
 
   const tabs = [
-    { id: "instrucoes", label: "Instruções" },
-    { id: "simulador", label: "Testar IA" },
-    { id: "simulador-v2", label: "IA 2.0 • Teste" },
-    { id: "auditoria", label: "Auditoria 100" },
+    { id: "simulador-v2", label: "Conversas" },
+    { id: "voz-v2", label: "Voz e áudio" },
+    { id: "piloto-v2", label: "Teste individual" },
     { id: "treinamento", label: "Treinamento" },
-    { id: "botoes", label: "Botões de campanha" },
-    { id: "modulos", label: "🧩 Módulos" },
-    { id: "arquivos", label: "📎 Arquivos" },
-    { id: "webhook", label: "Técnico" },
+    { id: "botoes", label: "Campanhas" },
+    { id: "instrucoes", label: "Avançado" },
+  ] as const;
+  const legacyTabs = [
+    {id:"instrucoes",label:"Agente atual"},
+    {id:"modulos",label:"Conhecimento atual"},
+    {id:"arquivos",label:"Arquivos"},
+    {id:"webhook",label:"Conexão Meta"},
+    {id:"simulador",label:"Teste anterior"},
+    {id:"auditoria",label:"Auditoria anterior"},
   ] as const;
 
   return (
@@ -746,29 +757,35 @@ function PainelConfig({ dark, config, setConfig, saveConfig, saving, onClose, on
         <button onClick={onClose} className={`p-1.5 rounded-full hover:bg-black/10 ${t.text}`}>
           <ChevronLeft size={20} />
         </button>
-        <span className={`font-semibold text-base ${t.text}`}>Configurações</span>
+        <div className="flex-1 min-w-0"><div className={`font-semibold text-base ${t.text}`}>Configurações do WhatsApp</div><div className={`text-xs ${t.textSub}`}>IA 2.0 · testes e atendimento</div></div>
+        <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${config?.ativo===true?(dark?"bg-emerald-900 text-emerald-200":"bg-emerald-100 text-emerald-800"):config?.ativo===false?(dark?"bg-[#34434c] text-[#e9edef]":"bg-slate-200 text-slate-800"):t.textSub}`}>{config?.ativo===true?"IA atual ativa":config?.ativo===false?"IA geral pausada":"Status indisponível"}</span>
       </div>
 
       {/* Tabs */}
-      <div className={`flex flex-wrap border-b ${t.divider} shrink-0`}>
-        {tabs.map((tb) => (
-          <button
-            key={tb.id}
-            onClick={() => setTab(tb.id)}
-            className={`flex-1 min-w-[85px] px-2 py-3 text-xs font-semibold transition-all ${
-              tab === tb.id ? "border-b-2 border-[#00a884] text-[#00a884]" : t.textSub
-            }`}
-          >
-            {tb.label}
-          </button>
-        ))}
+      <div className={`shrink-0 border-b px-3 py-2 ${t.divider}`}>
+        <div className="flex flex-wrap gap-1.5" aria-label="Configurações do WhatsApp">
+          {tabs.map(tb => {
+            const selected = tb.id === "instrucoes" ? advanced : tab === tb.id;
+            return <button key={tb.id} type="button" aria-pressed={selected} onClick={() => setTab(tb.id)}
+              className={`rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors ${selected ? "bg-[#007c66] text-white" : dark ? "text-[#d1d7db] hover:bg-[#202c33]" : "text-[#42545c] hover:bg-white"}`}>{tb.label}</button>;
+          })}
+        </div>
       </div>
-
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5 space-y-4">
+        {advanced && <div className={`rounded-xl border p-3 space-y-3 ${t.settingsCard}`}>
+          <div className={`text-sm font-semibold ${t.text}`}>Configurações do atendimento atual e ferramentas anteriores</div>
+          <p className={`text-xs ${t.textSub}`}>Mantidas para compatibilidade, suporte e histórico. Não configuram diretamente a IA 2.0.</p>
+          <div className="flex flex-wrap gap-2">
+            {legacyTabs.map(tb=><button key={tb.id} type="button" aria-pressed={tab===tb.id} onClick={()=>setTab(tb.id)}
+              className={`rounded-lg border px-3 py-2 text-xs font-medium ${tab===tb.id?"bg-[#007c66] border-[#007c66] text-white":t.settingsInput}`}>{tb.label}</button>)}
+          </div>
+        </div>}
         {tab === "simulador" && <WhatsAppIAAssistant dark={dark}/>}
         {tab === "simulador-v2" && <WhatsAppIAV2Simulator dark={dark}/>}
+        {tab === "voz-v2" && <WhatsAppIAV2Voice dark={dark}/>}
+        {tab === "piloto-v2" && <WhatsAppIAV2Pilot dark={dark}/>}
         {tab === "auditoria" && <WhatsAppIAAudit dark={dark}/>}
-        {tab === "treinamento" && <WhatsAppTrainingCenter/>}
+        {tab === "treinamento" && <><div className={`rounded-lg border p-3 text-sm ${t.settingsCard} ${t.text}`}>Central de treinamento existente — as correções ainda não treinam automaticamente a IA 2.0.</div><WhatsAppTrainingCenter/></>}
         {tab === "botoes" && <WhatsAppCampaignActions/>}
         {/* ── Instruções ── */}
         {tab === "instrucoes" && config && (

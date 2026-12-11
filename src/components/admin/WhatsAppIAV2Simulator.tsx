@@ -2,8 +2,6 @@ import { useRef, useState } from "react";
 import { Bot, Loader2, RotateCcw, Send, ShieldCheck } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Result, Turn } from "@/lib/whatsapp-ia-v2/core";
-import { WhatsAppIAV2Pilot } from "./WhatsAppIAV2Pilot";
-import { WhatsAppIAV2Voice } from "./WhatsAppIAV2Voice";
 
 type Entry = { role: "customer" | "assistant" | "system"; text: string; meta?: string };
 const examples = [
@@ -114,34 +112,33 @@ export function WhatsAppIAV2Simulator({ dark }: { dark: boolean }) {
     }
   }
   return (
-    <section className={"rounded-xl border p-4 space-y-4 " + border}>
+    <section className={"wa-v2-panel rounded-xl border p-4 sm:p-5 space-y-4 max-w-4xl mx-auto "+(dark?"wa-v2-dark ":"")+border}>
       <div className="flex items-center gap-2">
         <Bot className="text-[#00a884]" size={24}/>
-        <div><h3 className="font-semibold">SaborosaMente IA 2.0</h3>
-          <p className={"text-xs " + muted}>Laboratório de conversas • independente da IA atual</p></div>
+        <div><h3 className="text-lg font-semibold">Simulador de conversas · IA 2.0</h3>
+          <p className={"text-xs " + muted}>Teste respostas, memória fictícia e interpretação de mensagens</p></div>
       </div>
       <div className={"rounded-lg border p-3 flex gap-2 text-xs " + border}>
         <ShieldCheck size={18} className="shrink-0 text-[#00a884]"/>
         <p>Ambiente de simulação. Não envia WhatsApp, não cria pedidos, não ativa a IA global e não consulta históricos reais de clientes.</p>
       </div>
-      <div className={"rounded-lg border p-3 space-y-2 " + border}>
-        <button type="button" onClick={check} disabled={checking || busy} className="text-sm font-medium text-[#00a884] disabled:opacity-50">{checking ? "Verificando..." : "Verificar conexões do laboratório"}</button>
+      <details className={"rounded-lg border p-3 space-y-2 " + border}>
+        <summary className="cursor-pointer text-sm font-semibold">Diagnóstico das conexões</summary>
+        <button type="button" onClick={check} disabled={checking || busy} className="wa-link text-sm font-medium text-[#00a884] disabled:opacity-50">{checking ? "Verificando..." : "Verificar conexões do laboratório"}</button>
         {diagnostics && <div className="text-xs space-y-1"><p>Catálogo conectado: {diagnostics.availableVariants} variantes disponíveis</p><p>Preços: {diagnostics.priceSource}</p><p>Chave do modelo: {diagnostics.modelConfigured ? "configurada (respostas ainda precisam de teste)" : "não configurada"}</p><p>Laboratório: {diagnostics.simulatorEnabled ? "habilitado" : "pausado"}</p></div>}
-      </div>
-      <WhatsAppIAV2Pilot dark={dark}/>
-      <WhatsAppIAV2Voice dark={dark}/>
+      </details>
       <label className="flex gap-2 items-start text-sm">
         <input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} disabled={busy}/>
         Utilizarei apenas mensagens fictícias, sem dados pessoais.
       </label>
-      <div className={"rounded-lg border p-3 space-y-2 "+border}>
-        <h4 className="text-sm font-semibold">Testar uma gravação</h4>
-        <p className="text-xs opacity-80">Envie somente um áudio fictício seu, sem informações pessoais. A gravação é transcrita pela OpenAI e não é enviada ao WhatsApp. Revise o texto antes de simular uma resposta.</p>
+      <details className={"rounded-lg border p-3 space-y-2 "+border}>
+        <summary className="cursor-pointer text-sm font-semibold">Transcrever uma gravação para simular conversa</summary>
+        <p className="wa-muted text-xs leading-relaxed">Envie somente um áudio fictício seu, sem informações pessoais. A gravação é transcrita pela OpenAI e não é enviada ao WhatsApp. Revise o texto antes de simular uma resposta.</p>
         <input ref={audioInput} type="file" accept="audio/ogg,audio/mpeg,audio/mp4,audio/wav,audio/webm,audio/flac,.m4a,.mp3,.ogg,.wav,.webm" disabled={busy||!confirmed}
           onChange={e=>setAudioFile(e.target.files?.[0]??null)} className="block w-full text-sm"/>
         <button type="button" disabled={busy||checking||!confirmed||!audioFile} onClick={transcribe}
-          className="rounded-lg bg-[#007c66] text-white px-3 py-2 text-sm disabled:opacity-50">Transcrever áudio de teste</button>
-      </div>
+          className="wa-primary rounded-lg bg-[#007c66] text-white px-3 py-2 text-sm disabled:opacity-50">Transcrever áudio de teste</button>
+      </details>
       <div className="flex flex-wrap gap-2">
         {examples.map((x,i) => <button key={i} type="button" disabled={busy} onClick={() => setMessage(x)}
           className={"rounded-full border px-3 py-1 text-xs disabled:opacity-50 " + border}>{x.split("\n").join(" ").slice(0,52)}{x.length > 52 ? "…" : ""}</button>)}
@@ -159,7 +156,9 @@ export function WhatsAppIAV2Simulator({ dark }: { dark: boolean }) {
       <textarea value={message} onChange={e => setMessage(e.target.value)} disabled={busy}
         maxLength={15010} rows={4} placeholder="Digite mensagens de teste, uma por linha..."
         className={"w-full rounded-lg border bg-transparent p-3 text-sm " + border}/>
-      <div className="flex flex-wrap gap-3 items-center text-xs">
+      <details className={"rounded-lg border p-3 space-y-3 "+border}>
+        <summary className="cursor-pointer text-sm font-semibold">Cenários e condições de teste</summary>
+        <div className="flex flex-wrap gap-3 items-center text-xs">
         <label>Entrada: <select value={kind} onChange={e => setKind(e.target.value as typeof kind)} disabled={busy}
           className={"rounded border p-1 " + (dark ? "bg-slate-800 " : "bg-white ") + border}>
           <option value="text">Texto</option><option value="audio">Áudio transcrito (simulado)</option><option value="image">Imagem descrita (simulada)</option>
@@ -168,12 +167,13 @@ export function WhatsAppIAV2Simulator({ dark }: { dark: boolean }) {
         <label><input type="checkbox" checked={voice} onChange={e => setVoice(e.target.checked)} disabled={busy}/> Voz sugerida</label>
         <label><input type="checkbox" checked={human} onChange={e => setHuman(e.target.checked)} disabled={busy}/> Humano ativo</label>
         <label><input type="checkbox" checked={automatic} onChange={e => setAutomatic(e.target.checked)} disabled={busy}/> Mensagem automática</label>
-      </div>
+        </div>
+      </details>
       {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
       <div className="flex gap-2">
         <button type="button" onClick={reset} disabled={busy} className={"rounded-lg border px-3 py-2 flex items-center gap-2 text-sm " + border}><RotateCcw size={16}/> Reiniciar</button>
         <button type="button" onClick={run} disabled={busy || !confirmed || !message.trim()}
-          className="rounded-lg bg-[#007c66] text-white px-4 py-2 flex items-center gap-2 text-sm disabled:opacity-50">
+          className="wa-primary rounded-lg bg-[#007c66] text-white px-4 py-2 flex items-center gap-2 text-sm disabled:opacity-50">
           {busy ? <Loader2 className="animate-spin" size={16}/> : <Send size={16}/>} Simular resposta
         </button>
       </div>
