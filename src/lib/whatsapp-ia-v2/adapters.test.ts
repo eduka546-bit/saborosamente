@@ -66,7 +66,9 @@ describe("IA V2 — adaptadores sem rede real", () => {
     expect(await transcribeRecording(new Blob(["fake"], { type: "audio/ogg" }), { apiKey: "test", fetcher })).toBe("Quero três marmitas.");
     const form = fetcher.mock.calls[0][1]?.body as FormData;
     expect(form.get("model")).toBe("gpt-transcribe");
-    expect(form.get("language")).toBe("pt");
+    expect(form.get("language")).toBeNull();
+    expect(form.getAll("languages[]")).toEqual(["pt"]);
+    expect(form.getAll("keywords[]")).toContain("SaborosaMente");
   });
   it("bloqueia arquivos de tipo indevido e vazios sem consumir API", async () => {
     const fetcher = vi.fn<typeof fetch>();
