@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { transcribeRecording } from "../../../src/lib/whatsapp-ia-v2/transcription.ts";
 import { runPilot, type PilotSnapshot } from "../../../src/lib/whatsapp-ia-v2/pilot-runner.ts";
 import { createModel } from "../../../src/lib/whatsapp-ia-v2/model.ts";
 import { loadV2Facts } from "../_shared/whatsapp-ia-v2-facts.ts";
@@ -2621,11 +2622,11 @@ Deno.serve(async (req: Request) => {
         .select("*")
         .maybeSingle();
       // Restricted real pilot: only an administrator-authorized exact sender,
-      // a separately enabled live revision and a fresh Meta-signed single text.
+      // a separately enabled live revision and a fresh Meta-signed single text/audio.
       // All other messages keep the existing paused/legacy path.
       if (config?.ativo === false && webhookField === "messages" &&
           String(value?.metadata?.phone_number_id ?? "") === String(WHATSAPP_PHONE_NUMBER_ID) &&
-          mensagensComTexto.length === 1 && msg.type === "text" && !tipoInteracao &&
+          mensagensComTexto.length === 1 && ["text","audio","voice"].includes(msg.type) && !tipoInteracao &&
           dedupeConfirmadaV2 && typeof telefone === "string" &&
           /^55[1-9]\d{9,10}$/.test(telefone) && !mensagemAutomaticaExterna(texto) &&
           !/^VALIDAR IA /i.test(texto)) {
@@ -2640,6 +2641,39 @@ Deno.serve(async (req: Request) => {
           };
           const permit=await readPermit();
           if(permit){
+            const inboundAudio=msg.type==="audio"||msg.type==="voice";
+            if(inboundAudio){
+              const age=Date.now()-Number(msg.timestamp)*1000;
+              const mediaId=msg.audio?.id??msg.voice?.id;
+              const before=await supabase.from("whatsapp_conversas").select("modo,mensagens").eq("id",conversaEntrada.id).eq("telefone",telefone).maybeSingle();
+              if(before.error||before.data?.modo!=="ia"||!Array.isArray(before.data.mensagens)||
+                !/^\d{10}$/.test(String(msg.timestamp))||!Number.isFinite(age)||age<0||age>=300000||
+                typeof mediaId!=="string"||!/^\d+$/.test(mediaId))throw Error("audio_not_eligible");
+              const midia=await baixarMidiaWhatsApp(mediaId);
+              if(!midia||midia.bytes.length>16*1024*1024)throw Error("audio_download_failed");
+              const transcript=await transcribeRecording(new Blob([midia.buffer],{type:midia.mime}),{
+                apiKey:OPENAI_API_KEY,model:Deno.env.get("WHATSAPP_IA_V2_TRANSCRIPTION_MODEL")
+              });
+              if(transcript.length>1500)throw Error("audio_transcript_too_long");
+              const [currentPermit,currentConv,currentGlobal]=await Promise.all([
+                readPermit(),
+                supabase.from("whatsapp_conversas").select("modo,mensagens").eq("id",conversaEntrada.id).eq("telefone",telefone).maybeSingle(),
+                supabase.from("agente_config").select("ativo").maybeSingle()
+              ]);
+              if(!currentPermit||currentPermit.updated_at!==permit.updated_at||currentConv.error||
+                 currentConv.data?.modo!=="ia"||currentGlobal.error||currentGlobal.data?.ativo!==false||
+                 JSON.stringify(currentConv.data.mensagens)!==JSON.stringify(before.data.mensagens))
+                throw Error("audio_context_changed");
+              const saved=await salvarMidiaRecebida(telefone,msg.id,mediaId,midia);
+              await appendMensagem(conversaEntrada.id,[],{role:"user",content:transcript,
+                timestamp:new Date(Number(msg.timestamp)*1000).toISOString(),whatsapp_message_id:msg.id,
+                media_type:msg.type,whatsapp_media_id:mediaId,pilot_transcribed:true,
+                ...(saved?{media_path:saved.path,mime_type:saved.mime}:{})});
+              texto=transcript;
+              if(mensagemAutomaticaExterna(texto)||/^VALIDAR IA /i.test(texto)){
+                return new Response("OK",{status:200});
+              }
+            }
             const reload = async (): Promise<PilotSnapshot> => {
               const [cfg, conv, live] = await Promise.all([
                 supabase.from("agente_config").select("ativo").maybeSingle(),
@@ -2671,6 +2705,40 @@ Deno.serve(async (req: Request) => {
                 if(!latest.state.enabled || latest.state.globalActive || latest.state.conversationMode!=="ia" ||
                    latest.messages.at(-1)?.whatsapp_message_id!==msg.id)return false;
                 return sendWhatsAppMessage(telefone, reply);
+              },
+              sendAudio: async (sender,reply) => {
+                if(sender!==telefone||!inboundAudio)return "not_sent";
+                const initial=await reload();
+                const unchanged=async()=>{
+                  const latest=await reload();
+                  return latest.state.enabled&&!latest.state.globalActive&&latest.state.conversationMode==="ia"&&
+                    latest.messages.at(-1)?.whatsapp_message_id===msg.id&&
+                    JSON.stringify(initial.messages)===JSON.stringify(latest.messages);
+                };
+                if(!await unchanged())return "not_sent";
+                let mp3:Uint8Array;
+                try{
+                  const {synthesizePilotMp3}=await import("../_shared/whatsapp-ia-v2-pilot-audio.ts");
+                  mp3=await synthesizePilotMp3(reply,OPENAI_API_KEY);
+                }catch{return "not_sent";}
+                if(!await unchanged())return "not_sent";
+                let mediaId:string;
+                try{
+                  const form=new FormData();
+                  form.append("messaging_product","whatsapp");
+                  form.append("type","audio/mpeg");
+                  form.append("file",new Blob([mp3],{type:"audio/mpeg"}),"saborosamente-ia.mp3");
+                  const upload=await fetch(`https://graph.facebook.com/${WHATSAPP_API_VERSION}/${WHATSAPP_PHONE_NUMBER_ID}/media`,{
+                    method:"POST",headers:{Authorization:`Bearer ${WHATSAPP_TOKEN}`},body:form,signal:AbortSignal.timeout(15000)
+                  });
+                  if(!upload.ok)return "not_sent";
+                  const payload=await upload.json();
+                  if(typeof payload.id!=="string"||!/^\d+$/.test(payload.id))return "not_sent";
+                  mediaId=payload.id;
+                }catch{return "not_sent";}
+                if(!await unchanged())return "not_sent";
+                const accepted=await postWhatsApp({messaging_product:"whatsapp",to:telefone,type:"audio",audio:{id:mediaId}},"pilotAudio");
+                return accepted?"accepted":"uncertain";
               },
               record: async (reply) => { await appendMensagem(conversaEntrada.id, [], { role: "assistant", content: reply }); },
             });
