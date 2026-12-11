@@ -2,7 +2,7 @@ import { useState, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Result } from "@/lib/whatsapp-ia-v2/core";
 
-type PilotStatus = { mode:"off"|"shadow"; maskedNumber:string|null; expiresAt:string|null };
+type PilotStatus = { mode:"off"|"shadow"; maskedNumber:string|null; expiresAt:string|null; live?:boolean };
 export function WhatsAppIAV2Pilot({dark}:{dark:boolean}) {
   const [number,setNumber] = useState("");
   const [confirmed,setConfirmed] = useState(false);
@@ -31,9 +31,9 @@ export function WhatsAppIAV2Pilot({dark}:{dark:boolean}) {
   }
   return <section className={"wa-v2-panel rounded-xl border p-4 sm:p-5 space-y-3 max-w-4xl mx-auto "+(dark?"wa-v2-dark ":"")+border}>
     <h3 className="text-lg font-semibold">Teste com meu número</h3>
-    <p className="wa-muted text-xs leading-relaxed">Selecione apenas seu próprio WhatsApp. A autorização dura 24 horas. Nesta etapa, a IA lê somente a última mensagem de teste e mostra a prévia aqui; não responde no WhatsApp.</p>
+    <p className="wa-muted text-xs leading-relaxed">Selecione apenas seu próprio WhatsApp. A autorização dura 24 horas. No modo silencioso, a resposta fica no painel. No modo real autorizado, a IA responde exclusivamente ao número selecionado.</p>
     <button type="button" disabled={busy} onClick={()=>action("pilot_status")} className="wa-link text-sm font-semibold text-[#00a884]">Consultar autorização</button>
-    {status && <p className="text-sm">{status.mode==="shadow" ? "Número autorizado: "+status.maskedNumber+" • modo silencioso" : "Piloto desligado"}</p>}
+    {status && <p className="text-sm">{status.mode==="shadow" ? "Número autorizado: "+status.maskedNumber+(status.live?" • teste real ativo":" • modo silencioso") : "Piloto desligado"}</p>}
     <input value={number} type="tel" inputMode="tel" autoComplete="off" maxLength={22} disabled={busy}
       onChange={e=>setNumber(e.target.value)} placeholder="55 + DDD + seu número"
       className={"w-full rounded-lg border bg-transparent p-2 text-sm "+border}/>
@@ -44,8 +44,8 @@ export function WhatsAppIAV2Pilot({dark}:{dark:boolean}) {
         onClick={()=>action("pilot_config")} className="wa-primary rounded-lg bg-[#007c66] text-white px-3 py-2 text-sm disabled:opacity-50">Autorizar meu número</button>
       <button type="button" disabled={busy} onClick={()=>action("pilot_config",true)} className={"rounded-lg border px-3 py-2 text-sm "+border}>Desligar piloto</button>
     </div>
-    <p className="wa-muted text-xs leading-relaxed">Depois de autorizar, mantenha a IA geral desligada e envie uma mensagem fictícia à loja. Confira a prévia em até 5 minutos.</p>
-    <button type="button" disabled={busy||!confirmed||status?.mode!=="shadow"} onClick={()=>action("pilot_preview")}
+    <p className="wa-muted text-xs leading-relaxed">Mantenha a IA geral desligada. No teste real, envie uma nova mensagem de texto pelo seu WhatsApp. No modo silencioso, confira a prévia em até 5 minutos.</p>
+    <button type="button" disabled={busy||!confirmed||status?.mode!=="shadow"||status?.live===true} onClick={()=>action("pilot_preview")}
       className="wa-primary rounded-lg bg-[#007c66] text-white px-3 py-2 text-sm disabled:opacity-50">Simular última mensagem do meu WhatsApp</button>
     {error&&<p role="alert" className="text-sm text-red-500">{error}</p>}
     {result&&<div aria-live="polite" className={"rounded-lg border p-3 text-sm whitespace-pre-wrap "+border}>

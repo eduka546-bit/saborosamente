@@ -83,7 +83,7 @@ Deno.serve(async (req) => {
     // No WhatsApp sending, no order creation, no webhook changes.
     if (["pilot_status","pilot_config","pilot_preview"].includes(body?.mode)) {
       const { data: current, error: readError } = await db.from("whatsapp_ia_v2_pilot_settings")
-        .select("mode,number,expires_at").eq("id",1).single();
+        .select("mode,number,expires_at,updated_at,live_number,live_revision").eq("id",1).single();
       if (readError || !current) return json({error:"Configuração do piloto indisponível."},503);
       if (body.mode === "pilot_config") {
         const parsed = parsePilotConfig(body.config);
@@ -102,9 +102,18 @@ Deno.serve(async (req) => {
       }
       const active = current.mode === "shadow" && !!current.number &&
         Date.parse(String(current.expires_at)) > Date.now();
-      if (body.mode === "pilot_status") return json({pilot:{
-        mode:active?"shadow":"off",maskedNumber:active?maskPilotNumber(current.number):null,
-        expiresAt:active?current.expires_at:null},sent:false});
+      if (body.mode === "pilot_status") {
+        let live=false;
+        if(active && current.live_number===current.number && current.live_revision===current.updated_at){
+          const [cfg,conv]=await Promise.all([
+            db.from("agente_config").select("ativo").maybeSingle(),
+            db.from("whatsapp_conversas").select("modo").eq("telefone",current.number).maybeSingle()
+          ]);
+          live=!cfg.error&&!conv.error&&cfg.data?.ativo===false&&conv.data?.modo==="ia";
+        }
+        return json({pilot:{mode:active?"shadow":"off",live,maskedNumber:active?maskPilotNumber(current.number):null,
+          expiresAt:active?current.expires_at:null},sent:false});
+      }
       if (!active || body.ownNumberConfirmed !== true) return json({error:"Autorize seu número para este teste."},403);
       if (!modelKey?.trim() || Deno.env.get("WHATSAPP_IA_V2_SIMULATOR_ENABLED") === "false")
         return json({error:"Modelo ou laboratório indisponível."},503);
