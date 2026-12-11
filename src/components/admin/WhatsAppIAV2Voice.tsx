@@ -42,9 +42,10 @@ export function WhatsAppIAV2Voice({dark}:{dark:boolean}){
     }catch(e){setError(e instanceof Error?e.message:"Falha ao gerar voz.");}
     finally{running.current=false;setBusy(false);}
   }
-  return <section className={"rounded-xl border p-4 space-y-3 "+border}>
-    <h3 className="font-semibold">Laboratório de voz — IA 2.0</h3>
-    <p className="text-xs opacity-80">Ouça e compare vozes geradas por inteligência artificial. Este teste não envia áudio pelo WhatsApp nem utiliza dados de clientes.</p>
+  return <section className={"wa-v2-panel rounded-xl border p-4 sm:p-5 space-y-3 max-w-4xl mx-auto "+(dark?"wa-v2-dark ":"")+border}>
+    <h3 className="text-lg font-semibold">Voz da SaborosaMente · IA 2.0</h3>
+    <p className="wa-muted text-xs leading-relaxed">Ouça e compare vozes geradas por inteligência artificial. Este teste não envia áudio pelo WhatsApp nem utiliza dados de clientes.</p>
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
     <label className="block text-sm">Voz de teste
       <select value={voice} disabled={busy} onChange={e=>{setVoice(e.target.value as Voice);clearAudio();}}
         className={"block w-full rounded-lg border bg-transparent p-2 mt-1 "+border}>
@@ -57,25 +58,26 @@ export function WhatsAppIAV2Voice({dark}:{dark:boolean}){
         {VOICE_PROFILES.map(p=><option value={p} key={p}>{labels[p]}</option>)}
       </select>
     </label>
+    </div>
     <label className="block text-sm">Texto fictício de teste
       <textarea value={text} rows={4} maxLength={450} disabled={busy} onChange={e=>{setText(e.target.value);clearAudio();}}
         className={"block w-full rounded-lg border bg-transparent p-2 mt-1 "+border}/>
     </label>
-    <p className="text-xs opacity-70">{text.length}/450 caracteres</p>
+    <p className="wa-muted text-xs">{text.length}/450 caracteres</p>
     <label className="flex gap-2 items-start text-sm">
       <input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/>
       Confirmo que o texto é fictício e autorizo a geração de áudio pela OpenAI.
     </label>
     <button type="button" disabled={busy||!confirmed||!validVoiceText(text)} onClick={generate}
-      className="rounded-lg bg-[#007c66] text-white px-3 py-2 text-sm disabled:opacity-50">{busy?"Gerando voz...":"Gerar áudio de teste"}</button>
+      className="wa-primary rounded-lg bg-[#007c66] text-white px-3 py-2 text-sm disabled:opacity-50">{busy?"Gerando voz...":"Gerar áudio de teste"}</button>
     {error&&<p role="alert" className="text-sm text-red-500">{error}</p>}
     {audio&&<div className={"rounded-lg border p-3 space-y-2 "+border}>
       <audio controls src={audio} className="w-full" preload="none"/>
-      <p className="text-xs opacity-80">Voz sintética · {voice} · áudio não enviado</p>
+      <p className="wa-muted text-xs leading-relaxed">Voz sintética · {voice} · áudio não enviado</p>
       <p className="text-xs">Transcrição retornada: {transcript}</p>
       <p className="text-xs font-medium">Naturalidade percebida (avaliação local, não salva)</p>
-      <div className="flex gap-2 flex-wrap">{[1,2,3,4,5].map(n=><button type="button" key={n} aria-pressed={rating===n} onClick={()=>setRating(n)} className={"rounded-md border px-3 py-1 text-sm "+border+(rating===n?" bg-[#007c66] text-white":"")}>{n}</button>)}</div>
-      <p className="text-xs opacity-70">1 = robotizada · 5 = muito natural</p>
+      <div className="flex gap-2 flex-wrap">{[1,2,3,4,5].map(n=><button type="button" key={n} aria-pressed={rating===n} onClick={()=>setRating(n)} className={"rounded-md border px-3 py-1 text-sm "+border+(rating===n?" wa-primary bg-[#007c66] text-white":"")}>{n}</button>)}</div>
+      <p className="wa-muted text-xs">1 = robotizada · 5 = muito natural</p>
     </div>}
   </section>;
 }
