@@ -107,3 +107,11 @@ Política pura, sem agendamento ou disparo. Começa apenas com intenção comerc
 - Nenhuma chamada à API Meta, envio de mídia, pedido ou alteração do webhook.
 - Próxima etapa da voz de saída: integrar gpt-realtime-2.1-mini pelo Realtime API conforme a orientação atual da OpenAI, validar pronúncia, formato e preservação de conteúdo aprovado. Não usar o Speech API legado como base definitiva (modelos TTS antigos serão desligados em 06/01/2027). Referência: https://developers.openai.com/api/docs/guides/text-to-speech
 - Validação do contrato com mocks; ainda exige teste autenticado real. Nenhuma síntese de voz entregue nesta fase.
+
+## Síntese de voz no laboratório — fase 8
+- Novo adaptador Realtime com gpt-realtime-2.1-mini, três vozes candidatas (marin, coral, shimmer), instruções de narração em português brasileiro, PCM 24 kHz e montagem WAV mono. Escolha final da voz após escuta; não há clonagem de voz.
+- Função independente whatsapp-ia-v2-voz com JWT e verificação de admin, entrada fictícia explicitamente autorizada, 450 caracteres e 30 segundos de áudio no máximo, timeout de 35 segundos, sem consultas a históricos ou envio à Meta. Conexão WebSocket autenticada no servidor via ws fixado em 8.23.2; chave não é exposta no navegador.
+- Recebe eventos response.output_audio.delta, response.output_audio.done, response.output_audio_transcript.done e response.done; rejeita erro, resposta incompleta, mudanças de conteúdo detectadas, áudio excedente ou partes divergentes. A comparação normalizada da transcrição emitida pelo próprio modelo é heurística, não comprovação independente do áudio.
+- Painel com escolha de voz, texto fictício, consentimento explícito e player WAV. Identifica áudio sintético; resultado não é enviado ou gravado no banco. Pode consumir créditos.
+- Referências: https://developers.openai.com/api/docs/guides/realtime-conversations e https://developers.openai.com/api/reference/resources/realtime/server-events.
+- Dez testes novos escritos. Requer validação CI, bundling/execução Deno, teste real com sessão de admin, modelo disponível e escuta das vozes. Ainda não há conversão para formato de voz nativo do WhatsApp nem integração com webhook ou cadência. Não ativar envio real.
