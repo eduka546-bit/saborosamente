@@ -194,6 +194,48 @@ function InteligenciaPage() {
       return { dates: [...orders.values()], items: [...items.values()] };
     },
   });
+  const possibleHistoryQuery = useQuery({
+    queryKey: ["intel-possiveis-pedidos-sem-conta", selectedBuyer],
+    enabled: Boolean(selectedBuyer),
+    queryFn: async () => {
+      const normalizePhone = (value: unknown) => {
+        const raw = String(value ?? "").replace(/\D/g, "");
+        const digits = (raw.length === 12 || raw.length === 13) && raw.startsWith("55") ? raw.slice(2) : raw;
+        return /^[1-9]\d(?:[2-5]\d{7}|9\d{8})$/.test(digits) ? digits : "";
+      };
+      const profiles = new Map<string, string>();
+      for (let offset = 0; ; offset += 500) {
+        const { data, error } = await supabase.from("profiles").select("id,telefone")
+          .order("id").range(offset, offset + 499);
+        if (error) throw error;
+        for (const row of data ?? []) profiles.set(row.id, normalizePhone(row.telefone));
+        if (!data || data.length < 500) break;
+      }
+      const phone = profiles.get(selectedBuyer);
+      if (!phone) return { state: "sem-telefone", rows: [] as { id: string; created_at: string; origem: string | null }[] };
+      if ([...profiles.entries()].some(([id, value]) => id !== selectedBuyer && value === phone))
+        return { state: "ambiguo", rows: [] as { id: string; created_at: string; origem: string | null }[] };
+      const since = new Date(Date.now() - 90 * 86400000).toISOString();
+      const matches = new Map<string, { id: string; created_at: string; origem: string | null }>();
+      let conflict = false;
+      for (let offset = 0; ; offset += 500) {
+        const { data, error } = await supabase.from("pedidos")
+          .select("id,user_id,telefone_cliente,cliente_telefone,created_at,origem")
+          .eq("status", "entregue").gte("created_at", since)
+          .order("id").range(offset, offset + 499);
+        if (error) throw error;
+        for (const row of data ?? []) {
+          const phones = [...new Set([normalizePhone(row.telefone_cliente), normalizePhone(row.cliente_telefone)].filter(Boolean))];
+          if (!phones.includes(phone)) continue;
+          if (phones.length > 1 || (row.user_id && row.user_id !== selectedBuyer)) { conflict = true; continue; }
+          if (!row.user_id) matches.set(row.id, { id: row.id, created_at: row.created_at, origem: row.origem });
+        }
+        if (!data || data.length < 500) break;
+      }
+      return { state: conflict ? "ambiguo" : "ok", rows: conflict ? [] : [...matches.values()].sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)) };
+    },
+  });
+
   const history = buyerHistoryQuery.data;
   const purchaseDays = [...new Set((history?.dates ?? []).filter(d => Number.isFinite(Date.parse(d))).map(d =>
     new Date(Date.parse(d) - 3 * 3600000).toISOString().slice(0,10)
@@ -556,6 +598,19 @@ function InteligenciaPage() {
             <article className="rounded-xl border p-3"><p className="text-xs">Pedidos entregues</p><b className="text-xl">{history.dates.length}</b></article>
             <article className="rounded-xl border p-3"><p className="text-xs">Dias distintos de compra</p><b className="text-xl">{purchaseDays.length}</b></article>
             <article className="rounded-xl border p-3"><p className="text-xs">Intervalo médio entre dias de compra</p><b className="text-xl">{purchaseInterval === null ? "Histórico insuficiente" : purchaseInterval.toFixed(1) + " dias"}</b></article>
+          </div>
+          <div className="mb-4 rounded-xl border p-4">
+            <h3 className="font-bold">Possíveis compras sem conta vinculada</h3>
+            <p className="text-xs text-[#62766b]">Correspondência exata do telefone brasileiro normalizado, com bloqueio de conflitos entre contas e telefones divergentes. Últimos 90 dias, pedidos entregues.</p>
+            {possibleHistoryQuery.isSuccess && !possibleHistoryQuery.isError ? (
+              possibleHistoryQuery.data.state === "ok" ? <>
+                <p className="mt-2 font-bold">{possibleHistoryQuery.data.rows.length} possíveis pedidos adicionais</p>
+                <div className="max-h-48 overflow-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Pedido</th><th className="p-2">Data</th><th className="p-2">Canal</th></tr></thead><tbody>
+                  {possibleHistoryQuery.data.rows.map(row=><tr key={row.id} className="border-b"><td className="p-2">{row.id.slice(0,8)}</td><td className="p-2">{new Date(row.created_at).toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo"})}</td><td className="p-2">{row.origem || "Não informado"}</td></tr>)}
+                </tbody></table></div>
+              </> : <p className="mt-2 text-sm text-amber-800">{possibleHistoryQuery.data.state === "ambiguo" ? "Correspondência ambígua; nenhuma sugestão exibida." : "Conta sem telefone válido para comparação."}</p>
+            ) : <p role="status" className="mt-2 text-sm">Consulta indisponível ou em carregamento.</p>}
+            <p className="mt-2 text-xs text-amber-800">Possíveis vínculos não entram nos totais, preferências ou combos até confirmação. Nenhum cadastro ou pedido é modificado.</p>
           </div>
           {stockSizesQuery.isSuccess && !stockSizesQuery.isError ? <>
             <h3 className="font-bold">Preferências identificadas</h3>
