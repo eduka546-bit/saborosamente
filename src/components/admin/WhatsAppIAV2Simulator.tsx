@@ -3,6 +3,7 @@ import { Bot, Loader2, RotateCcw, Send, ShieldCheck } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Result, Turn } from "@/lib/whatsapp-ia-v2/core";
 import { WhatsAppIAV2Pilot } from "./WhatsAppIAV2Pilot";
+import { WhatsAppIAV2Voice } from "./WhatsAppIAV2Voice";
 
 type Entry = { role: "customer" | "assistant" | "system"; text: string; meta?: string };
 const examples = [
@@ -36,6 +37,8 @@ export function WhatsAppIAV2Simulator({ dark }: { dark: boolean }) {
   const [error, setError] = useState("");
   const [diagnostics, setDiagnostics] = useState<{ availableVariants: number; priceSource: string; modelConfigured: boolean; simulatorEnabled: boolean } | null>(null);
   const [checking, setChecking] = useState(false);
+  const [audioFile, setAudioFile] = useState<File | null>(null);
+  const audioInput = useRef<HTMLInputElement>(null);
   const running = useRef(false);
   const seq = useRef(0);
   const border = dark ? "border-white/15" : "border-slate-200";
@@ -50,6 +53,29 @@ export function WhatsAppIAV2Simulator({ dark }: { dark: boolean }) {
       setDiagnostics(data.diagnostics);
     } catch (e) { setError(e instanceof Error ? e.message : "Falha no diagnóstico."); }
     finally { setChecking(false); }
+  }
+  async function transcribe() {
+    if (running.current || checking || !confirmed || !audioFile) return;
+    if (!audioFile.type.startsWith("audio/") || audioFile.size === 0 || audioFile.size > 2 * 1024 * 1024) {
+      setError("Selecione um áudio de até 2 MB (MP3, OGG, M4A, WAV ou WebM)."); return;
+    }
+    running.current = true; setBusy(true); setError("");
+    try {
+      const bytes = new Uint8Array(await audioFile.arrayBuffer());
+      let binary = "";
+      for (let i=0;i<bytes.length;i+=16384) binary += String.fromCharCode(...bytes.subarray(i,i+16384));
+      const {data,error:invokeError} = await supabase.functions.invoke("whatsapp-ia-v2-simulador",{
+        body:{mode:"transcribe",syntheticOnly:true,audio:btoa(binary),mime:audioFile.type}
+      });
+      if(invokeError || data?.sent!==false || data?.simulation!==true || typeof data.transcript!=="string" || !data.transcript.trim()){
+        const details=await (invokeError as any)?.context?.json?.().catch(()=>null);
+        throw new Error(details?.error||"Não foi possível transcrever o áudio de teste.");
+      }
+      if(data.transcript.length>1500) throw new Error("A transcrição excedeu 1.500 caracteres. Use uma gravação mais curta.");
+      setMessage(data.transcript.replace(/\s*\n\s*/g," "));setKind("audio");
+      setAudioFile(null);if(audioInput.current)audioInput.current.value="";
+    }catch(e){setError(e instanceof Error?e.message:"Falha na transcrição.");}
+    finally{running.current=false;setBusy(false);}
   }
   async function run() {
     if (running.current || !confirmed || !message.trim()) return;
@@ -102,10 +128,19 @@ export function WhatsAppIAV2Simulator({ dark }: { dark: boolean }) {
         {diagnostics && <div className="text-xs space-y-1"><p>Catálogo conectado: {diagnostics.availableVariants} variantes disponíveis</p><p>Preços: {diagnostics.priceSource}</p><p>Chave do modelo: {diagnostics.modelConfigured ? "configurada (respostas ainda precisam de teste)" : "não configurada"}</p><p>Laboratório: {diagnostics.simulatorEnabled ? "habilitado" : "pausado"}</p></div>}
       </div>
       <WhatsAppIAV2Pilot dark={dark}/>
+      <WhatsAppIAV2Voice dark={dark}/>
       <label className="flex gap-2 items-start text-sm">
         <input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} disabled={busy}/>
         Utilizarei apenas mensagens fictícias, sem dados pessoais.
       </label>
+      <div className={"rounded-lg border p-3 space-y-2 "+border}>
+        <h4 className="text-sm font-semibold">Testar uma gravação</h4>
+        <p className="text-xs opacity-80">Envie somente um áudio fictício seu, sem informações pessoais. A gravação é transcrita pela OpenAI e não é enviada ao WhatsApp. Revise o texto antes de simular uma resposta.</p>
+        <input ref={audioInput} type="file" accept="audio/ogg,audio/mpeg,audio/mp4,audio/wav,audio/webm,audio/flac,.m4a,.mp3,.ogg,.wav,.webm" disabled={busy||!confirmed}
+          onChange={e=>setAudioFile(e.target.files?.[0]??null)} className="block w-full text-sm"/>
+        <button type="button" disabled={busy||checking||!confirmed||!audioFile} onClick={transcribe}
+          className="rounded-lg bg-[#007c66] text-white px-3 py-2 text-sm disabled:opacity-50">Transcrever áudio de teste</button>
+      </div>
       <div className="flex flex-wrap gap-2">
         {examples.map((x,i) => <button key={i} type="button" disabled={busy} onClick={() => setMessage(x)}
           className={"rounded-full border px-3 py-1 text-xs disabled:opacity-50 " + border}>{x.split("\n").join(" ").slice(0,52)}{x.length > 52 ? "…" : ""}</button>)}

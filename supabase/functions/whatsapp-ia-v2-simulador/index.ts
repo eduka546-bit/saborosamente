@@ -2,6 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.117.2";
 import { previewV2, type Incoming, type Turn } from "../../../src/lib/whatsapp-ia-v2/core.ts";
 import { loadV2Facts } from "../_shared/whatsapp-ia-v2-facts.ts";
 import { createModel } from "../../../src/lib/whatsapp-ia-v2/model.ts";
+import { transcribeRecording } from "../../../src/lib/whatsapp-ia-v2/transcription.ts";
 import { parsePilotConfig, maskPilotNumber } from "../../../src/lib/whatsapp-ia-v2/pilot-config.ts";
 
 // Isolated ADMIN-ONLY simulator. No real customer lookup, WhatsApp API,
@@ -38,11 +39,45 @@ Deno.serve(async (req) => {
     const { data: role, error: roleError } = await db.from("user_roles").select("role")
       .eq("user_id", auth.user.id).eq("role", "admin").maybeSingle();
     if (roleError || !role) return json({ error: "Acesso administrativo necessário." }, 403);
-    if (Number(req.headers.get("Content-Length") || 0) > 64_000) return json({ error: "Entrada muito grande." }, 413);
-    const raw = await req.text();
-    if (raw.length > 64_000) return json({ error: "Entrada muito grande." }, 413);
+    // Bounded JSON intake, including base64 for short fictional audio tests.
+    const maxBody = 2_810_000;
+    if (Number(req.headers.get("Content-Length") || 0) > maxBody) return json({ error: "Entrada muito grande." }, 413);
+    const reader = req.body?.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    if (reader) {
+      while (true) {
+        const next = await reader.read();
+        if (next.done) break;
+        size += next.value.byteLength;
+        if (size > maxBody) { await reader.cancel(); return json({error:"Entrada muito grande."},413); }
+        chunks.push(next.value);
+      }
+    }
+    const bytes = new Uint8Array(size);
+    let offset=0;
+    for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+    const raw = new TextDecoder().decode(bytes);
     let body: any;
     try { body = JSON.parse(raw); } catch { return json({ error: "JSON inválido." }, 400); }
+    if (body?.mode === "transcribe") {
+      if (Deno.env.get("WHATSAPP_IA_V2_SIMULATOR_ENABLED") === "false" || !modelKey?.trim())
+        return json({error:"Laboratório ou modelo indisponível."},503);
+      if (body.syntheticOnly !== true || typeof body.audio !== "string" ||
+          body.audio.length > 2_796_204 || !/^[A-Za-z0-9+/]+={0,2}$/.test(body.audio) ||
+          typeof body.mime !== "string" || body.mime.length > 100)
+        return json({error:"Selecione uma gravação de teste de até 2 MB, sem dados pessoais."},400);
+      try {
+        const binary=atob(body.audio);
+        if(binary.length>2*1024*1024) return json({error:"Áudio maior que 2 MB."},413);
+        const data=Uint8Array.from(binary,c=>c.charCodeAt(0));
+        const transcript=await transcribeRecording(new Blob([data],{type:body.mime}),{
+          apiKey:modelKey,model:Deno.env.get("WHATSAPP_IA_V2_TRANSCRIPTION_MODEL")
+        });
+        return json({simulation:true,sent:false,createdOrder:false,transcript});
+      } catch { return json({error:"Não foi possível transcrever a gravação de teste. Confira o formato e tente novamente."},422); }
+    }
+    if (size > 64_000) return json({error:"Entrada muito grande."},413);
     // Separate, explicitly opted-in test of the administrator's own number.
     // No WhatsApp sending, no order creation, no webhook changes.
     if (["pilot_status","pilot_config","pilot_preview"].includes(body?.mode)) {

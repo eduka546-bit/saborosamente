@@ -1,0 +1,64 @@
+import { useEffect,useRef,useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { VOICES,type Voice,validVoiceText } from "@/lib/whatsapp-ia-v2/voice";
+
+const sample="Oi, tudo bem? Aqui é a assistente virtual da SaborosaMente. Me conta: você prefere marmitinhas de frango, carne ou quer variar um pouquinho?";
+export function WhatsAppIAV2Voice({dark}:{dark:boolean}){
+  const [text,setText]=useState(sample),[voice,setVoice]=useState<Voice>("marin");
+  const [confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false);
+  const [error,setError]=useState(""),[transcript,setTranscript]=useState(""),[audio,setAudio]=useState("");
+  const running=useRef(false),objectUrl=useRef("");
+  const border=dark?"border-white/15":"border-slate-200";
+  useEffect(()=>()=>{if(objectUrl.current)URL.revokeObjectURL(objectUrl.current);},[]);
+  function clearAudio(){
+    if(objectUrl.current)URL.revokeObjectURL(objectUrl.current);
+    objectUrl.current="";setAudio("");setTranscript("");
+  }
+  async function generate(){
+    if(running.current||!confirmed||!validVoiceText(text))return;
+    running.current=true;setBusy(true);setError("");clearAudio();
+    try{
+      const {data,error:invokeError}=await supabase.functions.invoke("whatsapp-ia-v2-voz",{
+        body:{syntheticOnly:true,text:text.trim(),voice}
+      });
+      if(invokeError||data?.sent!==false||data?.aiGenerated!==true||data?.simulation!==true||
+        data?.mime!=="audio/wav"||typeof data.audio!=="string"||data.audio.length>2_000_000||
+        typeof data.transcript!=="string"){
+        const details=await (invokeError as any)?.context?.json?.().catch(()=>null);
+        throw Error(details?.error||"Não foi possível gerar o áudio de teste.");
+      }
+      const raw=atob(data.audio),bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));
+      if(bytes.length<46||bytes.length>1_440_044)throw Error("Áudio inválido.");
+      const url=URL.createObjectURL(new Blob([bytes],{type:"audio/wav"}));
+      objectUrl.current=url;setAudio(url);setTranscript(data.transcript);
+    }catch(e){setError(e instanceof Error?e.message:"Falha ao gerar voz.");}
+    finally{running.current=false;setBusy(false);}
+  }
+  return <section className={"rounded-xl border p-4 space-y-3 "+border}>
+    <h3 className="font-semibold">Laboratório de voz — IA 2.0</h3>
+    <p className="text-xs opacity-80">Ouça e compare vozes geradas por inteligência artificial. Este teste não envia áudio pelo WhatsApp nem utiliza dados de clientes.</p>
+    <label className="block text-sm">Voz de teste
+      <select value={voice} disabled={busy} onChange={e=>{setVoice(e.target.value as Voice);clearAudio();}}
+        className={"block w-full rounded-lg border bg-transparent p-2 mt-1 "+border}>
+        {VOICES.map(v=><option value={v} key={v}>{v==="marin"?"Marin — primeira candidata":v==="coral"?"Coral — alternativa":"Shimmer — alternativa"}</option>)}
+      </select>
+    </label>
+    <label className="block text-sm">Texto fictício de teste
+      <textarea value={text} rows={4} maxLength={450} disabled={busy} onChange={e=>{setText(e.target.value);clearAudio();}}
+        className={"block w-full rounded-lg border bg-transparent p-2 mt-1 "+border}/>
+    </label>
+    <p className="text-xs opacity-70">{text.length}/450 caracteres</p>
+    <label className="flex gap-2 items-start text-sm">
+      <input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/>
+      Confirmo que o texto é fictício e autorizo a geração de áudio pela OpenAI.
+    </label>
+    <button type="button" disabled={busy||!confirmed||!validVoiceText(text)} onClick={generate}
+      className="rounded-lg bg-[#007c66] text-white px-3 py-2 text-sm disabled:opacity-50">{busy?"Gerando voz...":"Gerar áudio de teste"}</button>
+    {error&&<p role="alert" className="text-sm text-red-500">{error}</p>}
+    {audio&&<div className={"rounded-lg border p-3 space-y-2 "+border}>
+      <audio controls src={audio} className="w-full" preload="none"/>
+      <p className="text-xs opacity-80">Voz sintética · {voice} · áudio não enviado</p>
+      <p className="text-xs">Transcrição retornada: {transcript}</p>
+    </div>}
+  </section>;
+}
