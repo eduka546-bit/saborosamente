@@ -100,3 +100,10 @@ Política pura, sem agendamento ou disparo. Começa apenas com intenção comerc
 - Prévia individual solicitada manualmente: somente última mensagem textual real e recente (até 5 min), sem anexos, sem histórico anterior. Não ativa o modo IA da conversa e exige IA global desligada. Revalida autorização e estado da conversa antes de exibir. Não envia WhatsApp, não cria pedidos, não dispara campanhas. Use exclusivamente texto fictício sem dados pessoais.
 - A interface antiga impede alterar o modo da conversa enquanto a IA geral está pausada. Esta prévia não exige alterar esse modo.
 - Nenhuma modificação do webhook atual, de flags de envio real ou da conexão Meta. O envio automático individual ainda requer integração e teste de concorrência.
+
+## Áudio no laboratório — fase 7
+- Atualização do contrato gpt-transcribe: languages[] em vez de language, prompt de transcrição fiel e palavras-chave da marca e cidades. Compatibilidade com modelo anterior configurável. Referência: https://developers.openai.com/api/docs/guides/speech-to-text
+- Upload administrativo exclusivamente de gravações fictícias próprias, até 2 MiB, com autorização já verificada, JSON limitado por leitura de bytes, MIME permitido e nenhum armazenamento no banco. A gravação é transmitida à OpenAI para transcrição. A resposta retorna texto para revisão antes de uma simulação (tipo audio).
+- Nenhuma chamada à API Meta, envio de mídia, pedido ou alteração do webhook.
+- Próxima etapa da voz de saída: integrar gpt-realtime-2.1-mini pelo Realtime API conforme a orientação atual da OpenAI, validar pronúncia, formato e preservação de conteúdo aprovado. Não usar o Speech API legado como base definitiva (modelos TTS antigos serão desligados em 06/01/2027). Referência: https://developers.openai.com/api/docs/guides/text-to-speech
+- Validação do contrato com mocks; ainda exige teste autenticado real. Nenhuma síntese de voz entregue nesta fase.
