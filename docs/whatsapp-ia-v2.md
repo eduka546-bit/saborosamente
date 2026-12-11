@@ -122,3 +122,9 @@ Política pura, sem agendamento ou disparo. Começa apenas com intenção comerc
 - Quatro perfis de voz de teste: conversa, venda, dúvida e reclamação; prosódia acolhedora e natural em português brasileiro, sem locução publicitária, pausas artificiais, repetição ou risadas inventadas. Não altera o texto aprovado. Três vozes candidatas continuam disponíveis; três testes de perfis escritos.
 - Interface oferece exemplos e avaliação local de naturalidade de 1 a 5. A nota não é persistida e não treina o modelo. A qualidade precisa ser verificada por escuta real; não declaramos uma voz definitiva.
 - Sem mudanças no webhook, envio automático, campanhas ou Meta. Requer CI, publicação dos endpoints administrativos e teste real.
+
+## Leitura de histórico real — fase 10
+- Leitor separado de compras entregues nos últimos 180 dias, até 30 pedidos, consulta exata de representações de telefone conhecidas. Campos não reconhecidos não são aproximados. Dois telefones conflitantes, cadastro inválido, pedidos duplicados conflitantes e datas inválidas são rejeitados.
+- A consulta de linhas ocorre apenas após validar os IDs de pedidos pertencentes ao número; gramatura ausente/ambígua, linha duplicada, falta de estoque ou truncamento não geram repetição parcial silenciosa.
+- Adaptador Supabase interno e somente leitura, sem alterações de tabelas ou pedidos. Verificado o schema das colunas necessárias sem ler registros pessoais. Nove testes novos escritos.
+- Ainda não conectado ao endpoint, webhook ou agente. Antes de disponibilizar histórico real, comprovar posse do número via mensagem de desafio recente e consentimento explícito do participante; autodeclaração administrativa não comprova posse. Testes atuais são sintéticos. Não ativar envio.
