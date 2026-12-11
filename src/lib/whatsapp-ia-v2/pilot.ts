@@ -19,7 +19,7 @@ export function eligiblePilot(s: PilotState): boolean {
   const allowed = s.allowedNumber?.trim() ?? "";
   if (!/^55\d{10,11}$/.test(allowed)) return false;
   if (s.enabled !== true || s.globalActive !== false || s.conversationMode !== "ia" ||
-      s.type !== "text" || s.dedupeConfirmed !== true || s.automaticExternal !== false ||
+      !["text","audio","voice"].includes(String(s.type)) || s.dedupeConfirmed !== true || s.automaticExternal !== false ||
       typeof s.messageId !== "string" || !s.messageId.startsWith("wamid.") ||
       s.sender !== allowed || !s.batchSenders.length) return false;
   return s.batchSenders.every(sender => sender === allowed);
