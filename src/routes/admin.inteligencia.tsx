@@ -21,6 +21,7 @@ export const Route = createFileRoute("/admin/inteligencia")({
 
 function InteligenciaPage() {
   const [stockFilter, setStockFilter] = useState("alertas");
+  const [marketSnapshot, setMarketSnapshot] = useState("");
   const [channelPeriod, setChannelPeriod] = useState(30);
   const channelQuery = useQuery({
     queryKey: ["intel-pedidos-entregues-canais", channelPeriod],
@@ -147,6 +148,35 @@ function InteligenciaPage() {
       : tipo === "complemento" || tipo === "bebida" ? [{ size: tipo === "complemento" ? "150g" : "UN", stock: p.estoque_200g, low: 7, urgent: 5 }] : [];
     return sizes.map(s => ({ ...s, id: p.id + ":" + s.size, name: p.nome, type: tipo, status: s.stock == null || s.stock < 0 ? "Conferir" : s.stock === 0 ? "Zerado" : s.stock <= s.urgent ? "Urgente" : s.stock <= s.low ? "Baixo" : "Normal" }));
   });
+  // Comparação de uma fotografia manual; nunca escreve no marketplace.
+  const stockByCode = new Map<string, typeof stockSizes>();
+  for (const s of stockSizes) {
+    const code = s.name.match(/^\s*((?:TD|SO|CO)\d{2})\b/i)?.[1]?.toUpperCase();
+    if (!code || !Number.isInteger(s.stock) || Number(s.stock) < 0) continue;
+    const key = code + ";" + s.size;
+    stockByCode.set(key, [...(stockByCode.get(key) ?? []), s]);
+  }
+  const observed = new Map<string, Set<string>>();
+  const invalidMarketLines: number[] = [];
+  marketSnapshot.split(/\r?\n/).forEach((line, index) => {
+    if (!line.trim()) return;
+    const match = line.trim().match(/^((?:TD|SO|CO)\d{2})\s*;\s*(150g|200g|300g|400g|UN)\s*;\s*(disponivel|disponível|indisponivel|indisponível)$/i);
+    if (!match) { invalidMarketLines.push(index + 1); return; }
+    const key = match[1].toUpperCase() + ";" + (match[2].toUpperCase() === "UN" ? "UN" : match[2].toLowerCase());
+    const state = match[3].toLowerCase().startsWith("ind") ? "indisponível" : "disponível";
+    observed.set(key, new Set([...(observed.get(key) ?? []), state]));
+  });
+  const marketRows = [...observed.entries()].map(([key, states]) => {
+    const candidates = stockByCode.get(key) ?? [];
+    const row = candidates.length === 1 ? candidates[0] : null;
+    const external = states.size === 1 ? [...states][0] : "conflito";
+    const expected = row ? Number(row.stock) > 0 ? "disponível" : "indisponível" : null;
+    return { key, name: row?.name, stock: row?.stock, external, expected,
+      result: !row || states.size !== 1 ? "Conferir" : expected === external ? "Compatível" : "Divergência" };
+  });
+  const marketMissing = [...stockByCode.entries()].filter(([key, rows]) => rows.length === 1 && !observed.has(key)).length;
+  const marketExcluded = stockSizes.length - [...stockByCode.values()].filter(rows=>rows.length===1).length;
+
   const knownSizes = new Set(stockSizes.map(s => s.id));
   const salesBySize = new Map<string, number>();
   let unidentifiedRows = 0;
@@ -452,6 +482,22 @@ function InteligenciaPage() {
             {!visibleStock.length && <p className="p-3 text-sm">Nenhum item neste filtro.</p>}
           </div>
         </>}
+      </section>
+
+      <section className="rounded-2xl border bg-white p-5">
+        <h2 className="text-lg font-black">Conferência manual de disponibilidade • Pedidos10</h2>
+        <p className="text-sm text-[#62766b]">Compare uma lista conferida no marketplace com o saldo atual dos produtos ativos da loja. Não existe conexão externa nesta ferramenta.</p>
+        <label className="mt-3 block text-xs font-bold" htmlFor="market-snapshot">Cole uma linha por código, tamanho e situação observada</label>
+        <textarea id="market-snapshot" className="mt-1 w-full rounded-lg border p-3 font-mono text-sm" rows={4} value={marketSnapshot} onChange={e=>setMarketSnapshot(e.target.value)} placeholder={"TD01;300g;disponível\nTD11;200g;indisponível\nSO01;400g;disponível"} />
+        {stockSizesQuery.isSuccess && !stockSizesQuery.isError ? <>
+          {invalidMarketLines.length > 0 && <p className="mt-2 text-sm text-amber-800">Linhas com formato inválido: {invalidMarketLines.join(", ")}. Não comparadas.</p>}
+          <div className="my-3 grid gap-2 sm:grid-cols-3">
+            {["Compatível","Divergência","Conferir"].map(state=><div key={state} className="rounded-xl border p-3"><p className="text-xs">{state}</p><b className="text-xl">{marketRows.filter(r=>r.result===state).length}</b></div>)}
+          </div>
+          {marketRows.length > 0 && <div className="max-h-80 overflow-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b">{["Código / tamanho","Saldo site","Situação informada P10","Esperado pelo saldo","Conferência"].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>{marketRows.map(r=><tr key={r.key} className="border-b"><td className="p-2">{r.key.replace(";", " · ")}<p className="text-xs text-gray-500">{r.name}</p></td><td className="p-2">{r.stock ?? "—"}</td><td className="p-2">{r.external}</td><td className="p-2">{r.expected ?? "—"}</td><td className="p-2 font-bold">{r.result}</td></tr>)}</tbody></table></div>}
+          <p className="mt-3 text-xs text-[#62766b]">{marketMissing} variações identificadas no site ainda sem observação P10; {marketExcluded} variações excluídas por código ausente, ambíguo ou saldo inválido. Ausência de uma linha não significa produto indisponível.</p>
+        </> : <p role="status" className="mt-3 text-sm">Estoque do site indisponível ou em carregamento. Comparação suspensa.</p>}
+        <p className="mt-3 text-xs text-amber-800">O saldo positivo não garante disponibilidade comercial: confira regras de publicação, combos, adicionais e variações no marketplace. Não gera comandos nem modifica estoque ou cadastro.</p>
       </section>
 
       <section className="rounded-2xl border bg-white p-5">
