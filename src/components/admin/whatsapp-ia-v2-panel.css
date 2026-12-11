@@ -1,0 +1,39 @@
+/* Scoped to the new WhatsApp laboratory; never affects storefront or legacy chat. */
+.wa-v2-panel {
+  --wa-text: #17252c;
+  --wa-muted: #52636c;
+  --wa-card: #ffffff;
+  --wa-input: #f6f8f9;
+  --wa-border: #d5dfe4;
+  --wa-link: #006d56;
+  --wa-error: #b42318;
+  color: var(--wa-text);
+  background: var(--wa-card);
+  border-color: var(--wa-border);
+  color-scheme: light;
+}
+.wa-v2-panel.wa-v2-dark {
+  --wa-text: #e9edef;
+  --wa-muted: #b5c3cc;
+  --wa-card: #202c33;
+  --wa-input: #111b21;
+  --wa-border: #41525d;
+  --wa-link: #6bdfc4;
+  --wa-error: #ffabab;
+  color-scheme: dark;
+}
+.wa-v2-panel :is(h2,h3,h4,p,label,legend) { color: var(--wa-text) !important; }
+.wa-v2-panel :is(p,span).wa-muted { color: var(--wa-muted) !important; opacity: 1; }
+.wa-v2-panel :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea) {
+  color: var(--wa-text) !important;
+  background-color: var(--wa-input) !important;
+  border-color: var(--wa-border) !important;
+}
+.wa-v2-panel :is(input,textarea)::placeholder { color: var(--wa-muted) !important; opacity: 1; }
+.wa-v2-panel button:not(.wa-primary) { color: var(--wa-text); }
+.wa-v2-panel button.wa-link { color: var(--wa-link) !important; }
+.wa-v2-panel button.wa-primary { background: #007c66; color: #fff !important; }
+.wa-v2-panel button:disabled { opacity: .55; cursor: not-allowed; }
+.wa-v2-panel [role="alert"] { color: var(--wa-error) !important; }
+.wa-v2-panel input[type="checkbox"] { accent-color: #008b70; width: 16px; height: 16px; flex-shrink: 0; }
+.wa-v2-panel :is(button,input,select,textarea):focus-visible { outline: 2px solid var(--wa-link); outline-offset: 3px; }
