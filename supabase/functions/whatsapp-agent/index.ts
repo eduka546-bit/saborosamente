@@ -2620,49 +2620,68 @@ Deno.serve(async (req: Request) => {
         .from("agente_config")
         .select("*")
         .maybeSingle();
-      // Piloto V2 independente: somente texto de um número explicitamente
-      // autorizado, com a IA geral desligada. Duas flags no servidor:
-      // a primeira permite simulação; a segunda permite envio marcado.
-      // Nenhuma mudança nas campanhas, Meta ou processamento dos demais contatos.
-      if (config?.ativo === false &&
-          Deno.env.get("WHATSAPP_IA_V2_PILOT_ENABLED") === "true" &&
-          telefone === Deno.env.get("WHATSAPP_IA_V2_PILOT_NUMBER")?.trim() &&
+      // Restricted real pilot: only an administrator-authorized exact sender,
+      // a separately enabled live revision and a fresh Meta-signed single text.
+      // All other messages keep the existing paused/legacy path.
+      if (config?.ativo === false && webhookField === "messages" &&
+          String(value?.metadata?.phone_number_id ?? "") === String(WHATSAPP_PHONE_NUMBER_ID) &&
           mensagensComTexto.length === 1 && msg.type === "text" && !tipoInteracao &&
-          dedupeConfirmadaV2 && !mensagemAutomaticaExterna(texto)) {
+          dedupeConfirmadaV2 && typeof telefone === "string" &&
+          /^55[1-9]\d{9,10}$/.test(telefone) && !mensagemAutomaticaExterna(texto) &&
+          !/^VALIDAR IA /i.test(texto)) {
         try {
-          const reload = async (): Promise<PilotSnapshot> => {
-            const [cfg, conv] = await Promise.all([
-              supabase.from("agente_config").select("ativo").maybeSingle(),
-              supabase.from("whatsapp_conversas").select("id,telefone,modo,mensagens")
-                .eq("id", conversaEntrada.id).eq("telefone", telefone).maybeSingle(),
-            ]);
-            if (cfg.error || conv.error || !cfg.data || !conv.data || !Array.isArray(conv.data.mensagens))
-              throw new Error("pilot_state_unavailable");
-            return {
-              conversationId: conv.data.id, messages: conv.data.mensagens,
-              state: {
-                enabled: Deno.env.get("WHATSAPP_IA_V2_PILOT_ENABLED") === "true",
-                allowedNumber: Deno.env.get("WHATSAPP_IA_V2_PILOT_NUMBER"),
-                sender: telefone, globalActive: cfg.data.ativo !== false,
-                conversationMode: conv.data.modo, type: msg.type, messageId: msg.id,
-                dedupeConfirmed: dedupeConfirmadaV2, automaticExternal: mensagemAutomaticaExterna(texto),
-                batchSenders: mensagensComTexto.map((m: any) => m.from),
-              },
-            };
+          const readPermit = async () => {
+            const {data,error}=await supabase.from("whatsapp_ia_v2_pilot_settings")
+              .select("mode,number,expires_at,updated_at,live_number,live_revision")
+              .eq("id",1).eq("mode","shadow").eq("number",telefone).eq("live_number",telefone).maybeSingle();
+            if(error || !data || data.live_revision !== data.updated_at ||
+              !(Date.parse(String(data.expires_at))>Date.now()))return null;
+            return data;
           };
-          const result = await runPilot(await reload(), {
-            now: Date.now, loadFacts: () => loadV2Facts(supabase),
-            propose: createModel({ apiKey: OPENAI_API_KEY, model: Deno.env.get("WHATSAPP_IA_V2_MODEL") }),
-            reload, sendingEnabled: () => Deno.env.get("WHATSAPP_IA_V2_PILOT_SEND_ENABLED") === "true",
-            send: (sender, reply) => sendWhatsAppMessage(sender, reply),
-            record: async (reply) => { await appendMensagem(conversaEntrada.id, [], { role: "assistant", content: reply }); },
-          });
-          await registrarEvento("ia_v2_piloto", telefone, conversaEntrada.id, { resultado: result });
+          const permit=await readPermit();
+          if(permit){
+            const reload = async (): Promise<PilotSnapshot> => {
+              const [cfg, conv, live] = await Promise.all([
+                supabase.from("agente_config").select("ativo").maybeSingle(),
+                supabase.from("whatsapp_conversas").select("id,telefone,modo,mensagens")
+                  .eq("id", conversaEntrada.id).eq("telefone", telefone).maybeSingle(),
+                readPermit(),
+              ]);
+              if (cfg.error || conv.error || !cfg.data || !conv.data || !Array.isArray(conv.data.mensagens))
+                throw new Error("pilot_state_unavailable");
+              return {
+                conversationId: conv.data.id, messages: conv.data.mensagens,
+                state: {
+                  enabled: !!live && live.updated_at===permit.updated_at && live.expires_at===permit.expires_at,
+                  allowedNumber: live?.number,
+                  sender: telefone, globalActive: cfg.data.ativo !== false,
+                  conversationMode: conv.data.modo, type: msg.type, messageId: msg.id,
+                  dedupeConfirmed: dedupeConfirmadaV2, automaticExternal: mensagemAutomaticaExterna(texto),
+                  batchSenders: mensagensComTexto.map((m: any) => m.from),
+                },
+              };
+            };
+            const result = await runPilot(await reload(), {
+              now: Date.now, loadFacts: () => loadV2Facts(supabase),
+              propose: createModel({ apiKey: OPENAI_API_KEY, model: Deno.env.get("WHATSAPP_IA_V2_MODEL") }),
+              reload, sendingEnabled: () => true,
+              send: async (sender, reply) => {
+                if(sender!==telefone)return false;
+                const latest=await reload();
+                if(!latest.state.enabled || latest.state.globalActive || latest.state.conversationMode!=="ia" ||
+                   latest.messages.at(-1)?.whatsapp_message_id!==msg.id)return false;
+                return sendWhatsAppMessage(telefone, reply);
+              },
+              record: async (reply) => { await appendMensagem(conversaEntrada.id, [], { role: "assistant", content: reply }); },
+            });
+            await registrarEvento("ia_v2_piloto", telefone, conversaEntrada.id, { resultado: result });
+            return new Response("OK", { status: 200 });
+          }
         } catch {
-          // Original incoming text was already persisted. No fallback send.
+          // Do not fall back to a live response on error. The original message
+          // is already persisted, and no retry is made after uncertain sends.
           console.error("Piloto IA V2 interrompido com segurança");
         }
-        return new Response("OK", { status: 200 });
       }
 
       if (!config?.ativo) {
