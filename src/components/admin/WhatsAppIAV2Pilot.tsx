@@ -10,21 +10,28 @@ export function WhatsAppIAV2Pilot({dark}:{dark:boolean}) {
   const [result,setResult] = useState<Result|null>(null);
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
+  const [historyConsent,setHistoryConsent] = useState(false);
+  const [verified,setVerified] = useState(false);
+  const [challenge,setChallenge] = useState<{message:string;expiresAt:number}|null>(null);
   const pending = useRef(false);
   const border = dark ? "border-white/15" : "border-slate-200";
-  async function action(mode:"pilot_status"|"pilot_config"|"pilot_preview", off=false) {
+  async function action(mode:"pilot_status"|"pilot_config"|"pilot_preview"|"pilot_challenge"|"pilot_proof_status", off=false) {
     if(pending.current) return;
     pending.current=true;setBusy(true);setError("");setResult(null);
+    if(mode==="pilot_config"||mode==="pilot_challenge"){setVerified(false);setChallenge(null);}
+    if(mode==="pilot_proof_status")setVerified(false);
     try {
       const body = mode==="pilot_config" ? {mode,ownNumberConfirmed:confirmed,
         config:off?{mode:"off"}:{mode:"shadow",number:number.replace(/\D/g,"")}}
-        : {mode,ownNumberConfirmed:confirmed};
+        : {mode,ownNumberConfirmed:confirmed,historyConsent:historyConsent&&(mode!=="pilot_preview"||verified)};
       const {data,error} = await supabase.functions.invoke("whatsapp-ia-v2-simulador",{body});
       if(error || data?.sent!==false) {
         const details=await (error as any)?.context?.json?.().catch(()=>null);
         throw new Error(details?.error || "Não foi possível concluir o teste individual.");
       }
-      if(data.pilot) {setStatus(data.pilot);setNumber("");}
+      if(data.pilot) {setStatus(data.pilot);setNumber("");if(mode==="pilot_config"||data.pilot.mode!=="shadow"){setVerified(false);setChallenge(null);}}
+      if(mode==="pilot_challenge"&&typeof data.challenge?.message==="string"&&Number.isFinite(data.challenge.expiresAt))setChallenge(data.challenge);
+      if(mode==="pilot_proof_status"){setVerified(data.verified===true);if(data.verified===true)setChallenge(null);else setError("Verificação ainda não confirmada. Envie o código pelo número autorizado.");}
       if(data.pilotPreview && data.result) setResult(data.result);
     } catch(e) {setError(e instanceof Error?e.message:"Erro no piloto.");}
     finally{pending.current=false;setBusy(false);}
@@ -45,7 +52,17 @@ export function WhatsAppIAV2Pilot({dark}:{dark:boolean}) {
       <button type="button" disabled={busy} onClick={()=>action("pilot_config",true)} className={"rounded-lg border px-3 py-2 text-sm "+border}>Desligar piloto</button>
     </div>
     <p className="wa-muted text-xs leading-relaxed">Depois de autorizar, mantenha a IA geral desligada e envie uma mensagem fictícia à loja. Confira a prévia em até 5 minutos.</p>
-    <button type="button" disabled={busy||!confirmed||status?.mode!=="shadow"} onClick={()=>action("pilot_preview")}
+    {status?.mode==="shadow"&&<details className={"rounded-lg border p-3 space-y-3 "+border}>
+      <summary className="cursor-pointer font-semibold text-sm">Histórico de compras (verificação individual)</summary>
+      <label className="flex gap-2 items-start text-sm"><input type="checkbox" checked={historyConsent} disabled={busy||!confirmed} onChange={e=>{setHistoryConsent(e.target.checked);setVerified(false);setChallenge(null);}}/> Autorizo consultar minhas compras anteriores apenas nesta prévia.</label>
+      {historyConsent&&<><div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy||!confirmed} onClick={()=>action("pilot_challenge")} className="wa-primary rounded-lg bg-[#007c66] text-white px-3 py-2 text-sm disabled:opacity-50">Gerar código de verificação</button>
+        <button type="button" disabled={busy||!confirmed} onClick={()=>action("pilot_proof_status")} className={"rounded-lg border px-3 py-2 text-sm "+border}>Confirmar verificação</button>
+      </div>
+      {challenge&&<div className={"rounded-lg border p-3 space-y-2 "+border}><p className="text-sm">Copie e envie esta mensagem ao WhatsApp da loja pelo número autorizado. O código vale por até 10 minutos.</p><code className="block break-all select-all text-sm">{challenge.message}</code></div>}
+      {verified&&<p className="text-sm">Número verificado. Envie outra mensagem de teste para simular com histórico.</p>}</>}
+    </details>}
+    <button type="button" disabled={busy||!confirmed||status?.mode!=="shadow"||(historyConsent&&!verified)} onClick={()=>action("pilot_preview")}
       className="wa-primary rounded-lg bg-[#007c66] text-white px-3 py-2 text-sm disabled:opacity-50">Simular última mensagem do meu WhatsApp</button>
     {error&&<p role="alert" className="text-sm text-red-500">{error}</p>}
     {result&&<div aria-live="polite" className={"rounded-lg border p-3 text-sm whitespace-pre-wrap "+border}>
