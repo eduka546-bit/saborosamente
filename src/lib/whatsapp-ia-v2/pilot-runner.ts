@@ -11,7 +11,7 @@ export type PilotPorts = Ports & {
   send(sender: string, text: string): Promise<boolean>;
   // Records accepted messages only; never retry a send if recording fails.
   record(text: string): Promise<void>;
-  sendAudio?(sender:string,text:string):Promise<"accepted"|"not_sent"|"uncertain">;
+  sendAudio?(sender:string,text:string,deadline:number):Promise<"accepted"|"not_sent"|"uncertain">;
   sendingEnabled(): boolean;
 };
 function current(s: PilotSnapshot, now: number): boolean {
@@ -57,7 +57,7 @@ export async function runPilot(s: PilotSnapshot, ports: PilotPorts): Promise<Pil
       conversationId: s.conversationId, messages: [{ id: String(last.whatsapp_message_id), kind: s.state.type==="text"?"text":"audio", text: String(last.content) }],
       history: pilotHistory(s.messages, ports.now()),
       humanActive: false, automaticExternal: false, marketingOptOut: true, voiceEnabled: !!ports.sendAudio, preference: s.state.type==="text"?"text":"audio",
-    }, ports);
+    }, {...ports,propose:request=>ports.propose({ ...request, instructions:request.instructions+(s.state.type!=="text"&&ports.sendAudio?" Se a mensagem veio por áudio, prefira responder com format audio para uma conversa natural; mantenha as regras de texto para preços, listas, pedidos e pagamentos.":"") })});
     if (result.status === "ignored") return "ignored";
     if (result.status === "handoff") return "handoff";
     // Pilot only: no autonomous order, promotions, media, or follow-up.
@@ -76,7 +76,7 @@ export async function runPilot(s: PilotSnapshot, ports: PilotPorts): Promise<Pil
     let accepted: boolean;
     if(result.proposal.format==="audio" && ports.sendAudio){
       let outcome:"accepted"|"not_sent"|"uncertain";
-      try{outcome=await ports.sendAudio(String(s.state.sender),result.proposal.text.trim());}catch{return "uncertain";}
+      try{outcome=await ports.sendAudio(String(s.state.sender),result.proposal.text.trim(),result.checkedAt+60_000);}catch{return "uncertain";}
       if(outcome==="uncertain")return "uncertain";
       if(outcome==="accepted"){
         try{await ports.record(text);}catch{return "uncertain";}
