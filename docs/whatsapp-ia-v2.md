@@ -92,3 +92,11 @@ Política pura, sem agendamento ou disparo. Começa apenas com intenção comerc
 - Diagnóstico autenticado (mode=diagnostics) consulta os dados comerciais, retorna quantidade de variantes, fonte dos preços, presença da configuração do modelo e estado do laboratório. Não chama a OpenAI, não retorna chaves ou registros privados. Chave presente não prova que o modelo responde.
 - Compatibilidade CORS segue os cabeçalhos da função administrativa anterior.
 - A consulta de schema no Supabase confirmou os campos necessários. Teste real de sessão administrativa e geração ainda requer interação do administrador.
+
+## Piloto individual manual — fase 6
+- O planejamento de agrupamento reúne fragmentos do mesmo remetente, aguarda 3,5 s de silêncio e limita a espera a 12 s. Dez testes aprovados no commit cdfe77b. Não conectado à fila do webhook; precisa de persistência/claim atômico.
+- Migração 20261210214426 aplicada: tabela singleton restrita a service_role, RLS habilitado, sem acesso direto de anon/authenticated, inicializada em off. Não altera os registros de configuração existentes.
+- O laboratório administrativo passa a ter "Teste com meu número". Autoriza somente um número completo já existente em whatsapp_conversas, confirmado pelo administrador como seu, por até 24 horas. A confirmação é declaratória, não autenticação de posse do telefone. Número nunca aparece em código ou retorno integral.
+- Prévia individual solicitada manualmente: somente última mensagem textual real e recente (até 5 min), sem anexos, sem histórico anterior. Não ativa o modo IA da conversa e exige IA global desligada. Revalida autorização e estado da conversa antes de exibir. Não envia WhatsApp, não cria pedidos, não dispara campanhas. Use exclusivamente texto fictício sem dados pessoais.
+- A interface antiga impede alterar o modo da conversa enquanto a IA geral está pausada. Esta prévia não exige alterar esse modo.
+- Nenhuma modificação do webhook atual, de flags de envio real ou da conexão Meta. O envio automático individual ainda requer integração e teste de concorrência.

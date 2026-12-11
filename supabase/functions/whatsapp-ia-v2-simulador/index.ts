@@ -2,6 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.117.2";
 import { previewV2, type Incoming, type Turn } from "../../../src/lib/whatsapp-ia-v2/core.ts";
 import { loadV2Facts } from "../_shared/whatsapp-ia-v2-facts.ts";
 import { createModel } from "../../../src/lib/whatsapp-ia-v2/model.ts";
+import { parsePilotConfig, maskPilotNumber } from "../../../src/lib/whatsapp-ia-v2/pilot-config.ts";
 
 // Isolated ADMIN-ONLY simulator. No real customer lookup, WhatsApp API,
 // order creation, persistence, or automatic deployment.
@@ -42,6 +43,70 @@ Deno.serve(async (req) => {
     if (raw.length > 64_000) return json({ error: "Entrada muito grande." }, 413);
     let body: any;
     try { body = JSON.parse(raw); } catch { return json({ error: "JSON inválido." }, 400); }
+    // Separate, explicitly opted-in test of the administrator's own number.
+    // No WhatsApp sending, no order creation, no webhook changes.
+    if (["pilot_status","pilot_config","pilot_preview"].includes(body?.mode)) {
+      const { data: current, error: readError } = await db.from("whatsapp_ia_v2_pilot_settings")
+        .select("mode,number,expires_at").eq("id",1).single();
+      if (readError || !current) return json({error:"Configuração do piloto indisponível."},503);
+      if (body.mode === "pilot_config") {
+        const parsed = parsePilotConfig(body.config);
+        if (!parsed || (parsed.mode === "shadow" && body.ownNumberConfirmed !== true))
+          return json({error:"Confirme que é seu próprio número e informe DDI 55, DDD e número."},400);
+        if (parsed.mode === "shadow") {
+          const {data:conv,error} = await db.from("whatsapp_conversas").select("id").eq("telefone",parsed.number).maybeSingle();
+          if (error || !conv) return json({error:"Envie antes uma mensagem ao WhatsApp da loja a partir desse número."},400);
+        }
+        const expires_at = parsed.mode === "shadow" ? new Date(Date.now()+24*60*60_000).toISOString() : null;
+        const {error} = await db.from("whatsapp_ia_v2_pilot_settings").update({
+          mode:parsed.mode,number:parsed.number,expires_at,updated_at:new Date().toISOString()
+        }).eq("id",1);
+        if(error) return json({error:"Não foi possível salvar o piloto."},503);
+        return json({pilot:{mode:parsed.mode,maskedNumber:maskPilotNumber(parsed.number),expiresAt:expires_at},sent:false});
+      }
+      const active = current.mode === "shadow" && !!current.number &&
+        Date.parse(String(current.expires_at)) > Date.now();
+      if (body.mode === "pilot_status") return json({pilot:{
+        mode:active?"shadow":"off",maskedNumber:active?maskPilotNumber(current.number):null,
+        expiresAt:active?current.expires_at:null},sent:false});
+      if (!active || body.ownNumberConfirmed !== true) return json({error:"Autorize seu número para este teste."},403);
+      if (!modelKey?.trim() || Deno.env.get("WHATSAPP_IA_V2_SIMULATOR_ENABLED") === "false")
+        return json({error:"Modelo ou laboratório indisponível."},503);
+      const {data:global,error:globalError} = await db.from("agente_config").select("ativo").maybeSingle();
+      if (globalError || global?.ativo !== false) return json({error:"Mantenha a IA geral desligada durante o piloto."},409);
+      const {data:conv,error:convError} = await db.from("whatsapp_conversas")
+        .select("id,mensagens,modo").eq("telefone",current.number).maybeSingle();
+      if (convError || !conv || !Array.isArray(conv.mensagens))
+        return json({error:"Conversa de teste indisponível."},503);
+      // Manual preview does not require changing the conversation from human mode.
+      // No actual message is sent; the current mode remains untouched.
+      const last = conv.mensagens.at(-1);
+      const age = Date.now()-Date.parse(String(last?.timestamp));
+      if (last?.role !== "user" || last.automatica_externa === true || last.media_type ||
+          last.media_path || last.whatsapp_media_id || typeof last.whatsapp_message_id !== "string" ||
+          !last.whatsapp_message_id.startsWith("wamid.") || !validText(last.content) ||
+          !Number.isFinite(age) || age < 0 || age > 5*60_000)
+        return json({error:"Envie uma nova mensagem de texto fictícia pelo seu WhatsApp e tente novamente em até 5 minutos."},409);
+      const result = await previewV2({conversationId:"own-number-preview",
+        messages:[{id:"own-test",kind:"text",text:last.content}],history:[],
+        humanActive:false,automaticExternal:false,marketingOptOut:true,voiceEnabled:false,preference:"text"
+      }, {now:Date.now,loadFacts:()=>loadV2Facts(db),propose:createModel({
+        apiKey:modelKey,model:Deno.env.get("WHATSAPP_IA_V2_MODEL")
+      })});
+      const {data:check,error:checkError} = await db.from("whatsapp_ia_v2_pilot_settings")
+        .select("mode,number,expires_at").eq("id",1).single();
+      if(checkError || check?.mode !== "shadow" || check.number !== current.number ||
+        check.expires_at !== current.expires_at || Date.parse(String(check.expires_at))<=Date.now())
+        return json({error:"Autorização alterada; prévia descartada."},409);
+      const [latest, latestGlobal] = await Promise.all([
+        db.from("whatsapp_conversas").select("modo,mensagens").eq("id",conv.id).maybeSingle(),
+        db.from("agente_config").select("ativo").maybeSingle(),
+      ]);
+      if(latest.error || latestGlobal.error || latestGlobal.data?.ativo !== false || latest.data?.modo !== conv.modo ||
+        JSON.stringify(latest.data?.mensagens) !== JSON.stringify(conv.mensagens))
+        return json({error:"A conversa mudou durante o teste; prévia descartada."},409);
+      return json({pilotPreview:true,sent:false,createdOrder:false,result});
+    }
     // Administrative diagnostics never calls the model or exposes raw records.
     if (body?.mode === "diagnostics") {
       try {
