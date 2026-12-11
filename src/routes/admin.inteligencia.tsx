@@ -147,7 +147,7 @@ function InteligenciaPage() {
       ? [{ size: "200g", stock: p.estoque_200g, low: 4, urgent: 3 }, { size: "300g", stock: p.estoque_300g, low: 7, urgent: 5 }, { size: "400g", stock: p.estoque_400g, low: 7, urgent: 5 }]
       : tipo === "sopa" ? [{ size: "400g", stock: p.estoque_400g, low: 7, urgent: 5 }]
       : tipo === "complemento" || tipo === "bebida" ? [{ size: tipo === "complemento" ? "150g" : "UN", stock: p.estoque_200g, low: 7, urgent: 5 }] : [];
-    return sizes.map(s => ({ ...s, id: p.id + ":" + s.size, name: p.nome, type: tipo, status: s.stock == null || s.stock < 0 ? "Conferir" : s.stock === 0 ? "Zerado" : s.stock <= s.urgent ? "Urgente" : s.stock <= s.low ? "Baixo" : "Normal" }));
+    return sizes.map(s => ({ ...s, id: p.id + ":" + s.size, name: p.nome, type: tipo, status: !Number.isInteger(s.stock) || Number(s.stock) < 0 ? "Conferir" : s.stock === 0 ? "Zerado" : s.stock <= s.urgent ? "Urgente" : s.stock <= s.low ? "Baixo" : "Normal" }));
   });
   // Comparação de uma fotografia manual; nunca escreve no marketplace.
   const stockByCode = new Map<string, typeof stockSizes>();
@@ -187,7 +187,7 @@ function InteligenciaPage() {
     if (!size || !knownSizes.has(key) || !Number.isInteger(item.quantidade) || Number(item.quantidade) <= 0) { unidentifiedRows++; continue; }
     salesBySize.set(key, (salesBySize.get(key) ?? 0) + Number(item.quantidade));
   }
-  const production = stockSizes.filter(s => s.stock != null && s.stock >= 0 && (salesBySize.get(s.id) ?? 0) > 0).map(s => {
+  const production = stockSizes.filter(s => s.stock != null && Number.isInteger(s.stock) && s.stock >= 0 && (salesBySize.get(s.id) ?? 0) > 0).map(s => {
     const sold = salesBySize.get(s.id) ?? 0;
     const daily = sold / 30;
     return { ...s, sold, days: Number(s.stock) / daily, suggested: Math.max(0, Math.ceil(daily * coverage - Number(s.stock))) };
@@ -281,7 +281,7 @@ function InteligenciaPage() {
     favorites.set(key, (favorites.get(key) ?? 0) + item.quantidade);
   }
   const favoriteRows = stockSizes.filter(s => favorites.has(s.id)).map(s => ({ ...s, bought: favorites.get(s.id) ?? 0 })).sort((a,b)=>b.bought-a.bought);
-  const availableFavorites = favoriteRows.filter(s => s.stock != null && s.stock > 0).slice(0,5);
+  const availableFavorites = favoriteRows.filter(s => s.stock != null && Number.isInteger(s.stock) && s.stock > 0).slice(0,5);
   const comboCandidates = favoriteRows.filter(s => s.type === "marmita" && s.size === comboSize && Number.isInteger(s.stock) && Number(s.stock) > 0);
   const { allocation: comboAllocation, remaining: comboRemaining } = distribuirComboSugerido(comboCandidates, comboQuantity);
   const comboRows = comboCandidates.filter(s => comboAllocation.has(s.id));
@@ -352,7 +352,7 @@ function InteligenciaPage() {
     { label: "Reposição", query: reposicaoQuery },
     { label: "Teste A/B", query: abQuery },
   ];
-  const counts = (segmentos as any[]).reduce((acc: Record<string, number>, item: any) => {
+  const counts = (segmentos as any[]).filter(item => Number(item.pedidos) > 0).reduce((acc: Record<string, number>, item: any) => {
     acc[item.segmento] = (acc[item.segmento] || 0) + 1;
     return acc;
   }, {});
@@ -378,13 +378,17 @@ function InteligenciaPage() {
   }));
 
   const copySegment = async (segmento: string) => {
-    const phones = (segmentos as any[])
-      .filter((item) => item.segmento === segmento && item.telefone)
-      .map((item) => String(item.telefone).replace(/\D/g, ""))
-      .filter(Boolean);
+    if (!segmentosQuery.isSuccess || segmentosQuery.isError || segmentosQuery.isFetching) return toast.error("Consulta de clientes indisponível.");
+    const phones = [...new Set((segmentos as any[])
+      .filter((item) => item.segmento === segmento && Number(item.pedidos) > 0 && item.telefone)
+      .map(item => String(item.telefone).replace(/\D/g, ""))
+      .map(raw => (raw.length === 12 || raw.length === 13) && raw.startsWith("55") ? raw.slice(2) : raw)
+      .filter(raw => /^[1-9]\d(?:[2-5]\d{7}|9\d{8})$/.test(raw)))];
     if (!phones.length) return toast.info("Nenhum telefone neste segmento.");
-    await navigator.clipboard.writeText(phones.join("\n"));
-    toast.success(`${phones.length} contatos copiados.`);
+    try {
+      await navigator.clipboard.writeText(phones.join("\n"));
+      toast.success(`${phones.length} contatos distintos copiados. Confira autorização antes de utilizar.`);
+    } catch { toast.error("Não foi possível copiar os contatos."); }
   };
 
   return (
@@ -440,7 +444,7 @@ function InteligenciaPage() {
           <h2 className="text-lg font-black">Funil dos últimos 30 dias</h2>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
-          {(funil as any[]).map((item) => (
+          {funilQuery.isError ? <p role="status" className="text-sm text-red-700">Falha na consulta do funil.</p> : funilQuery.isFetching ? <p role="status" className="text-sm">Atualizando funil…</p> : !(funil as any[]).length ? <p className="text-sm text-gray-500">Nenhum evento retornado no período.</p> : (funil as any[]).map((item) => (
             <article key={item.evento} className="rounded-2xl border bg-white p-4">
               <p className="text-[10px] font-black uppercase tracking-wider text-[#62766b]">
                 {item.evento.replaceAll("_", " ")}
@@ -515,7 +519,7 @@ function InteligenciaPage() {
             <div className="grid grid-cols-[minmax(180px,1fr)_90px_90px_110px] bg-[#edf5e6] px-3 py-2 text-[10px] font-black uppercase text-[#527164]">
               <span>Produto</span><span>Dias</span><span>Estoque</span><span>Sugestão</span>
             </div>
-            {(estoque as any[]).slice(0, 15).map((item) => (
+            {estoqueQuery.isError ? <p role="status" className="p-4 text-sm text-red-700">Falha na consulta de produção.</p> : estoqueQuery.isFetching ? <p role="status" className="p-4 text-sm">Atualizando dados…</p> : !(estoque as any[]).length ? <p className="p-4 text-sm">Nenhum resultado retornado.</p> : (estoque as any[]).slice(0, 15).map((item) => (
               <div
                 key={item.produto_id}
                 className="grid grid-cols-[minmax(180px,1fr)_90px_90px_110px] items-center border-t px-3 py-3 text-sm"
@@ -547,7 +551,7 @@ function InteligenciaPage() {
             <h2 className="text-lg font-black">Procura por itens esgotados</h2>
           </div>
           <div className="overflow-hidden rounded-2xl border bg-white">
-            {(reposicao as any[]).length === 0 ? (
+            {reposicaoQuery.isError ? <p role="status" className="p-6 text-sm text-red-700">Falha na consulta de alertas de reposição.</p> : reposicaoQuery.isFetching ? <p role="status" className="p-6 text-sm">Atualizando alertas…</p> : (reposicao as any[]).length === 0 ? (
               <p className="p-6 text-sm text-[#62766b]">Nenhum alerta de reposição aguardando.</p>
             ) : (
               (reposicao as any[]).slice(0, 15).map((item) => (
@@ -694,6 +698,7 @@ function InteligenciaPage() {
           <Users className="size-5 text-primary" />
           <h2 className="text-lg font-black">Segmentos de clientes</h2>
         </div>
+        <p className="mb-3 text-xs text-amber-800">Somente contas com pedidos não cancelados. A segmentação não representa consentimento para campanhas.</p>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {["vip","recorrente","novo","ativo","inativo"].map((segmento) => (
             <article key={segmento} className="rounded-2xl border bg-white p-4">
@@ -701,7 +706,7 @@ function InteligenciaPage() {
               <p className="mt-2 text-2xl font-black text-primary">{segmentosQuery.isSuccess && !segmentosQuery.isError ? counts[segmento] || 0 : "—"}</p>
               <button
                 type="button"
-                disabled={!segmentosQuery.isSuccess || segmentosQuery.isError}
+                disabled={!segmentosQuery.isSuccess || segmentosQuery.isError || segmentosQuery.isFetching}
                 onClick={() => copySegment(segmento)}
                 className="mt-3 inline-flex items-center gap-1 text-[11px] font-bold text-primary hover:underline"
               >
@@ -718,16 +723,19 @@ function InteligenciaPage() {
           <h2 className="text-lg font-black">Teste A/B do CTA do produto</h2>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          {(ab as any[]).map((item) => {
-            const addRate = Number(item.exposicoes) > 0 ? (Number(item.adicoes) / Number(item.exposicoes)) * 100 : 0;
-            const buyRate = Number(item.exposicoes) > 0 ? (Number(item.compras) / Number(item.exposicoes)) * 100 : 0;
+          {abQuery.isError ? <p role="status" className="text-sm text-red-700">Falha na consulta do teste A/B.</p> : abQuery.isFetching ? <p role="status" className="text-sm">Atualizando resultados…</p> : !(ab as any[]).length ? <p className="text-sm text-gray-500">Nenhuma variante retornada.</p> : (ab as any[]).map((item) => {
+            const rate = (v: unknown) => item.exposicoes != null && v != null &&
+              Number.isFinite(Number(item.exposicoes)) && Number(item.exposicoes) > 0 &&
+              Number.isFinite(Number(v)) && Number(v) >= 0 ? (Number(v) / Number(item.exposicoes)) * 100 : null;
+            const addRate = rate(item.adicoes);
+            const buyRate = rate(item.compras);
             return (
               <article key={item.variante} className="rounded-2xl border bg-white p-4">
                 <p className="text-xs font-black uppercase text-[#527164]">Variante {item.variante}</p>
                 <div className="mt-3 grid grid-cols-3 gap-3 text-center">
                   <div><b className="text-lg">{item.exposicoes}</b><p className="text-[10px] text-[#62766b]">Exposições</p></div>
-                  <div><b className="text-lg">{addRate.toFixed(1)}%</b><p className="text-[10px] text-[#62766b]">Adicionaram</p></div>
-                  <div><b className="text-lg">{buyRate.toFixed(1)}%</b><p className="text-[10px] text-[#62766b]">Compraram</p></div>
+                  <div><b className="text-lg">{addRate === null ? "—" : addRate.toFixed(1) + "%"}</b><p className="text-[10px] text-[#62766b]">Adicionaram</p></div>
+                  <div><b className="text-lg">{buyRate === null ? "—" : buyRate.toFixed(1) + "%"}</b><p className="text-[10px] text-[#62766b]">Compraram</p></div>
                 </div>
               </article>
             );
