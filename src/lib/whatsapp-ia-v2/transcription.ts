@@ -14,8 +14,15 @@ export async function transcribeRecording(recording: Blob, options: Transcriptio
   if (!options.apiKey.trim()) throw new Error("transcription_not_configured");
   const form = new FormData();
   form.append("file", recording, "recording." + extension);
-  form.append("model", options.model || "gpt-transcribe");
-  form.append("language", "pt");
+  const model = options.model?.trim() || "gpt-transcribe";
+  form.append("model", model);
+  if (model === "gpt-transcribe" || model.startsWith("gpt-transcribe-")) {
+    form.append("languages[]", "pt");
+    form.append("prompt", "Conversa comercial em português brasileiro sobre refeições congeladas. Transcreva fielmente, sem completar informações ausentes.");
+    for (const keyword of ["SaborosaMente", "marmitas", "São Bento do Sul", "Rio Negrinho", "Corupá", "Campo Alegre", "Piên", "Mafra", "Rio Negro"]) form.append("keywords[]", keyword);
+  } else {
+    form.append("language", "pt");
+  }
   const response = await (options.fetcher ?? fetch)("https://api.openai.com/v1/audio/transcriptions", {
     method: "POST", headers: { Authorization: "Bearer " + options.apiKey },
     body: form, signal: AbortSignal.timeout(25_000),
