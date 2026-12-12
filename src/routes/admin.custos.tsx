@@ -1,4 +1,4 @@
-import { linhasCustoReceita, custoLinhaReceita, custoComMargemReceita } from "@/lib/cozinha-custos";
+import { linhasCustoReceita, custoLinhaReceita, custoComMargemReceita, calcularCustoPreparacao, custoUnitarioIngrediente } from "@/lib/cozinha-custos";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -50,7 +50,16 @@ type ResumoCenario = {
 function CustosMargensPage() {
   const qc = useQueryClient();
   const [aba, setAba] = useState<AbaFinanceiro>("operacional");
+  const [productFilter, setProductFilter] = useState("todos");
+  const [productSort, setProductSort] = useState("nome");
   const [volume, setVolume] = useState(3000);
+  const [extraRate, setExtraRate] = useState("");
+  const [extraFixed, setExtraFixed] = useState("");
+  const extraRateValue = Number(extraRate.replace(",", "."));
+  const extraFixedValue = Number(extraFixed.replace(",", "."));
+  const extrasValid = extraRate.trim() !== "" && extraFixed.trim() !== "" &&
+    Number.isFinite(extraRateValue) && extraRateValue >= 0 && extraRateValue <= 100 &&
+    Number.isFinite(extraFixedValue) && extraFixedValue >= 0;
   const [edicoesDespesas, setEdicoesDespesas] = useState<Record<string, any>>({});
   const [edicoesMix, setEdicoesMix] = useState<Record<string, any>>({});
   const [margemSegurancaGeralEditada, setMargemSegurancaGeralEditada] = useState<string | null>(null);
@@ -87,10 +96,10 @@ function CustosMargensPage() {
         supabase.from("cozinha_receitas").select("id,produto_id,preparacoes,margem_custo_percentual,margem_custo_ideal_percentual"),
         supabase
           .from("cozinha_receita_itens")
-          .select("receita_id,ingrediente_id,preparacao_id,gramas_personalizada,gramas_200,gramas_300,gramas_400,operacao_producao,fator_producao"),
+          .select("id,receita_id,ingrediente_id,preparacao_id,gramas_personalizada,gramas_200,gramas_300,gramas_400,operacao_producao,fator_producao"),
         supabase
           .from("cozinha_receita_montagem_itens")
-          .select("receita_id,nome,gramas_150,gramas_200,gramas_300,gramas_400"),
+          .select("id,receita_id,nome,gramas_150,gramas_200,gramas_300,gramas_400"),
         supabase.from("cozinha_ingredientes").select("id,nome,unidade_medida,custo_por_kg,custo_por_unidade,tipo_rendimento,quebra_percentual,fator_rendimento"),
         supabase.from("cozinha_preparacoes").select("id,nome,rendimento_final_g"),
         supabase
@@ -196,6 +205,39 @@ function CustosMargensPage() {
         return linhas.reduce((total,linha)=>total+custoLinhaReceita(linha,Number(tam),prepMap,prepItensByPrep,ingMap),0);
       };
 
+      const verificarCustoProduto = (produto: any, tam: string): string[] => {
+        const receita = recByProduct.get(produto.id);
+        if (!receita) return ["Receita não vinculada"];
+        const montagem = montagemByRec.get(receita.id) || [];
+        const linhas = linhasCustoReceita(receita, itensByRec.get(receita.id) || [], montagem, [...prepMap.values()], prepItensByPrep, [...ingMap.values()]);
+        const campo = tam === "150" ? "gramas_personalizada" : "gramas_" + tam;
+        const pendencias: string[] = [];
+        const positivas = linhas.filter(l => Number(l[campo]) > 0);
+        if (!positivas.length) pendencias.push("Sem componentes com quantidade positiva");
+        for (const m of montagem) {
+          if (Number(m["gramas_" + tam]) > 0 && !linhas.some(l => m.id != null && l.id === m.id)) {
+            pendencias.push("Montagem sem vínculo de custo confirmado: " + m.nome);
+          }
+        }
+        for (const l of positivas) {
+          if (l.preparacao_id) {
+            const result = calcularCustoPreparacao(l.preparacao_id, prepMap, prepItensByPrep, ingMap);
+            pendencias.push(...result.pendencias);
+            if (!Number.isFinite(result.porGrama) || result.porGrama < 0) pendencias.push("Custo inválido de preparação");
+          } else {
+            const ing = ingMap.get(l.ingrediente_id);
+            if (!ing) pendencias.push("Ingrediente ausente");
+            else {
+              const unit = custoUnitarioIngrediente(ing);
+              if (!Number.isFinite(unit) || unit < 0 || (unit === 0 && !/^água$/i.test(String(ing.nome).trim()))) pendencias.push(ing.nome + ": preço ausente ou inválido");
+            }
+          }
+          const lineCost = custoLinhaReceita(l, Number(tam), prepMap, prepItensByPrep, ingMap);
+          if (!Number.isFinite(lineCost) || lineCost < 0) pendencias.push("Custo de componente inválido");
+        }
+        return [...new Set(pendencias)];
+      };
+
       const produtosCalculados = (prod.data ?? []).map((p: any) => {
         const tamanhos =
           p.tipo_produto === "sopa"
@@ -222,6 +264,7 @@ function CustosMargensPage() {
               custo,
               custoBase: custoIngredientes + custoEmbalagem.total,
               custoIngredientes,
+              pendenciasCusto: verificarCustoProduto(p, tam),
               custoEmbalagem,
               preco,
               margem,
@@ -244,6 +287,11 @@ function CustosMargensPage() {
     () => (data?.produtos ?? []).filter((p: any) => p.ativo !== false),
     [data?.produtos],
   );
+
+  const custoTecnicoValido = (x: any) =>
+    Array.isArray(x.pendenciasCusto) && x.pendenciasCusto.length === 0 &&
+    [x.custoIngredientes, x.custoEmbalagem?.embalagem, x.custoEmbalagem?.etiqueta, x.custo, x.preco]
+      .every(v => typeof v === "number" && Number.isFinite(v) && v > 0);
 
   const mediaSegmento = (chave: string) => {
     let candidatos: any[] = [];
@@ -275,6 +323,7 @@ function CustosMargensPage() {
       custo: custos.length ? custos.reduce((a, b) => a + b, 0) / custos.length : 0,
       venda: vendas.length ? vendas.reduce((a, b) => a + b, 0) / vendas.length : 0,
       produtos: candidatos.length,
+      pendencias: candidatos.filter(x => !custoTecnicoValido(x)).length,
     };
   };
 
@@ -409,11 +458,50 @@ function CustosMargensPage() {
   const deltaResultado = ideal.resultado - atual.resultado;
 
   const linhasProdutos = (data?.produtos ?? []).flatMap((p: any) =>
-    p.tamanhos.map((t: any) => ({ nome: p.nome, tipo: p.tipo_produto, ...t })),
+    p.tamanhos.map((t: any) => ({ id: p.id, nome: p.nome, tipo: p.tipo_produto, ativo: p.ativo, ...t })),
   );
-  const margemMedia = linhasProdutos.length
-    ? linhasProdutos.reduce((s: number, x: any) => s + x.margem, 0) / linhasProdutos.length
-    : 0;
+  
+
+  // Somente diagnóstico visual: não altera o cálculo operacional existente.
+  const recipeProductIds = new Set((data?.receitas ?? []).map(r => r.produto_id));
+  const technicalRows = linhasProdutos.map(x => ({
+    ...x,
+    basicCostValid: recipeProductIds.has(x.id) && x.pendenciasCusto.length === 0 &&
+      Number.isFinite(x.custoIngredientes) && x.custoIngredientes > 0 &&
+      Number.isFinite(x.custoEmbalagem.embalagem) && x.custoEmbalagem.embalagem > 0 &&
+      Number.isFinite(x.custoEmbalagem.etiqueta) && x.custoEmbalagem.etiqueta > 0 &&
+      Number.isFinite(x.custo) && x.custo > 0 &&
+      Number.isFinite(x.preco) && x.preco > 0,
+  }));
+  const visibleTechnicalRows = technicalRows.filter(x =>
+    productFilter === "todos" ||
+    (productFilter === "conferir" ? !x.basicCostValid :
+      productFilter === "negativa" ? x.basicCostValid && x.lucro < 0 :
+      productFilter === "baixa" ? x.basicCostValid && x.margem < 30 : x.tipo === productFilter)
+  ).sort((a, b) =>
+    Number(b.basicCostValid) - Number(a.basicCostValid) ||
+    (productSort === "margem" ? a.margem - b.margem :
+      productSort === "contribuicao" ? b.lucro - a.lucro :
+      String(a.nome).localeCompare(String(b.nome), "pt-BR"))
+  );
+  const basicValidCount = technicalRows.filter(x => x.basicCostValid).length;
+  const basicMean = basicValidCount ? technicalRows.filter(x => x.basicCostValid).reduce((sum, x) => sum + x.margem, 0) / basicValidCount : null;
+  // A DRE nova não pode usar uma média aparentemente válida se houver
+  // produtos ativos sem custo confiável em qualquer faixa do mix utilizado.
+  const dreCostIssues = faixas.filter(f => f.quantidade > 0).map(f => ({
+    nome: f.nome, ...mediaSegmento(f.chave),
+  })).filter(f => f.produtos === 0 || f.pendencias > 0);
+  const dreMixValid = Number.isSafeInteger(volumeSeguro) && volumeSeguro > 0 &&
+    pesosMix.every(x => Number.isFinite(x.percentualAtual) && x.percentualAtual >= 0) &&
+    faixas.every(f => Number.isSafeInteger(f.quantidade) && f.quantidade >= 0) &&
+    faixas.reduce((sum, f) => sum + f.quantidade, 0) === volumeSeguro;
+  const dreExpensesValid = despesasAtivas.length > 0 && despesasAtivas.every(x => {
+    const current = valorDespesa(x, "valor_mensal");
+    const planned = valorDespesa(x, "valor_ideal");
+    const valid = (v: unknown) => v != null && String(v).trim() !== "" && Number.isFinite(Number(v)) && Number(v) >= 0;
+    return valid(current) && (planned == null || String(planned).trim() === "" || valid(planned));
+  });
+
 
   const salvarDespesa = async (item: any) => {
     const patch = edicoesDespesas[item.id];
@@ -734,6 +822,48 @@ function CustosMargensPage() {
           </section>
 
           <section className="rounded-2xl border bg-white p-5 shadow-sm">
+            <h2 className="text-xl font-black text-gray-900">DRE gerencial projetada</h2>
+            <p className="mt-1 text-sm text-gray-500">Comparação mensal dos cenários do simulador acima. Não é uma DRE contábil nem apuração de resultados realizados.</p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 print-hide">
+              <label className="text-sm font-semibold">Deduções adicionais sobre receita (%)
+                <input className={input + " mt-1"} type="number" min="0" max="100" step="0.1" value={extraRate} onChange={e => setExtraRate(e.target.value)} placeholder="Informe a taxa ou 0" />
+              </label>
+              <label className="text-sm font-semibold">Outras despesas mensais (R$)
+                <input className={input + " mt-1"} type="number" min="0" step="0.01" value={extraFixed} onChange={e => setExtraFixed(e.target.value)} placeholder="Informe o valor ou 0" />
+              </label>
+            </div>
+            <p className="mt-2 text-xs text-gray-500">Inclua somente impostos, taxas e despesas ainda não contabilizados no cenário original. Campos locais de simulação, não gravados no banco. Informe zero se não houver valores adicionais.</p>
+            {isLoading || error || !data || !mixAtual.length || !Number.isFinite(somaMix) || somaMix <= 0 || !dreMixValid || !dreExpensesValid || dreCostIssues.length > 0 ||
+              faixas.some(f => f.quantidade > 0 && (![f.custoReal, f.custoIdeal, f.vendaReal, f.vendaIdeal].every(v => Number.isFinite(v) && v > 0))) ? (
+              <div role="status" className="mt-4 text-sm text-amber-800">
+                <p>Resultado projetado suspenso até conferir os dados necessários.</p>
+                {dreCostIssues.length > 0 && <ul className="mt-2 list-disc pl-5">{dreCostIssues.map(f => <li key={f.nome}>{f.nome}: {f.produtos === 0 ? "sem produtos ativos" : f.pendencias + " de " + f.produtos + " variações com custo ou preço pendente"}</li>)}</ul>}
+                {!dreMixValid && <p>Confira o volume e os percentuais do mix.</p>}
+                {!dreExpensesValid && <p>Confira as despesas fixas cadastradas.</p>}
+                <p>Consulte a aba Custos por produto para revisar as fichas.</p>
+              </div>
+            ) : (
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead><tr className="border-b"><th className="p-3">Descrição</th><th className="p-3 text-right">Cenário atual</th><th className="p-3 text-right">Cenário ideal</th></tr></thead>
+                  <tbody>
+                    {[
+                      { label: "Receita estimada", a: atual.receita, b: ideal.receita },
+                      { label: "(-) Custos variáveis técnicos", a: -atual.custoVariavel, b: -ideal.custoVariavel },
+                      { label: "(=) Contribuição antes de deduções adicionais", a: atual.contribuicao, b: ideal.contribuicao },
+                      { label: "(-) Despesas fixas cadastradas", a: -atual.fixo, b: -ideal.fixo },
+                      { label: "(-) Deduções adicionais sobre receita", a: extrasValid ? -atual.receita * extraRateValue / 100 : null, b: extrasValid ? -ideal.receita * extraRateValue / 100 : null },
+                      { label: "(-) Outras despesas", a: extrasValid ? -extraFixedValue : null, b: extrasValid ? -extraFixedValue : null },
+                      { label: "(=) Resultado operacional projetado", a: extrasValid ? atual.resultado - atual.receita * extraRateValue / 100 - extraFixedValue : null, b: extrasValid ? ideal.resultado - ideal.receita * extraRateValue / 100 - extraFixedValue : null },
+                    ].map(row => <tr key={row.label} className="border-b"><td className="p-3 font-medium">{row.label}</td><td className="p-3 text-right tabular-nums">{row.a === null ? "—" : brl(row.a)}</td><td className="p-3 text-right tabular-nums">{row.b === null ? "—" : brl(row.b)}</td></tr>)}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="mt-3 text-xs text-amber-800">Estimativa baseada nos custos e preços atuais e no mix escolhido. Custos individuais incompletos podem distorcer as médias; confira as fichas antes de tomar decisões. Não inclui despesas não informadas nem substitui a conciliação financeira.</p>
+          </section>
+
+          <section className="rounded-2xl border bg-white p-5 shadow-sm">
             <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
               <div>
                 <p className="text-xs font-black uppercase tracking-wide text-[#5850ec]">Mix operacional</p>
@@ -1010,9 +1140,23 @@ function CustosMargensPage() {
               <p className="mt-1 text-2xl font-black">{linhasProdutos.length}</p>
             </div>
             <div className="rounded-2xl border bg-white p-5">
-              <p className="text-xs font-bold uppercase text-gray-400">Margem bruta média</p>
-              <p className="mt-1 text-2xl font-black text-emerald-600">{pct(margemMedia)}</p>
+              <p className="text-xs font-bold uppercase text-gray-400">Margem técnica média estimada</p>
+              <p className="mt-1 text-2xl font-black text-emerald-600">{basicMean === null ? "—" : pct(basicMean)}</p>
+              <p className="text-xs text-gray-500">{basicValidCount} variações sem pendências detectadas</p>
             </div>
+          </div>
+
+          <div className="rounded-2xl border bg-white p-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="mr-auto"><h3 className="font-black">Análise técnica de rentabilidade</h3><p className="text-xs text-gray-500">{technicalRows.length-basicValidCount} variações precisam de conferência de custos. Não representa lucro líquido.</p></div>
+              <select aria-label="Filtrar rentabilidade" className="rounded-lg border p-2 text-sm" value={productFilter} onChange={e=>setProductFilter(e.target.value)}>
+                <option value="todos">Todos</option><option value="conferir">Conferir custos</option><option value="negativa">Margem negativa</option><option value="baixa">Margem abaixo de 30%</option><option value="marmita">Marmitas</option><option value="sopa">Sopas</option><option value="complemento">Complementos</option>
+              </select>
+              <select aria-label="Ordenar rentabilidade" className="rounded-lg border p-2 text-sm" value={productSort} onChange={e=>setProductSort(e.target.value)}>
+                <option value="nome">Nome</option><option value="margem">Menor margem primeiro</option><option value="contribuicao">Maior diferença preço-custo</option>
+              </select>
+            </div>
+            <p className="mt-3 text-xs text-amber-800">Validação verifica vínculos de montagem, custos de ingredientes e preparações, embalagem, etiqueta e preço. Não substitui a revisão física das fichas. Valores de tabela não consideram descontos, taxas, tributos ou despesas fixas.</p>
           </div>
 
           <div className="overflow-hidden rounded-2xl border bg-white shadow-sm">
@@ -1025,23 +1169,23 @@ function CustosMargensPage() {
                     <th className="px-4 py-3">Tamanho</th>
                     <th className="px-4 py-3 text-right">Custo</th>
                     <th className="px-4 py-3 text-right">Venda</th>
-                    <th className="px-4 py-3 text-right">Lucro bruto</th>
+                    <th className="px-4 py-3 text-right">Diferença preço − custo</th>
                     <th className="px-4 py-3 text-right">Margem</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {linhasProdutos.map((x: any) => (
-                    <tr key={`${x.nome}-${x.tam}`} className="border-t">
-                      <td className="px-4 py-3 font-semibold">{x.nome}</td>
+                  {visibleTechnicalRows.map((x: any) => (
+                    <tr key={`${x.id}-${x.tam}`} className="border-t">
+                      <td className="px-4 py-3 font-semibold">{x.nome}{!x.basicCostValid && <ul className="mt-1 list-disc pl-4 text-xs font-normal text-amber-800">{(x.pendenciasCusto.length ? x.pendenciasCusto : ["Confira receita, custo, embalagem, etiqueta e preço"]).map((p: string) => <li key={p}>{p}</li>)}</ul>}</td>
                       <td className="px-4 py-3 capitalize">{x.tipo}</td>
                       <td className="px-4 py-3">{x.tam} g</td>
-                      <td className="px-4 py-3 text-right">{brl(x.custo)}</td>
+                      <td className="px-4 py-3 text-right">{x.basicCostValid ? brl(x.custo) : "Conferir"}</td>
                       <td className="px-4 py-3 text-right">{brl(x.preco)}</td>
                       <td className={`px-4 py-3 text-right font-bold ${x.lucro < 0 ? "text-red-600" : "text-emerald-600"}`}>
-                        {brl(x.lucro)}
+                        {x.basicCostValid ? brl(x.lucro) : "—"}
                       </td>
                       <td className={`px-4 py-3 text-right font-black ${x.margem < 30 ? "text-red-600" : x.margem < 45 ? "text-amber-600" : "text-emerald-600"}`}>
-                        {pct(x.margem)}
+                        {x.basicCostValid ? pct(x.margem) : "—"}
                       </td>
                     </tr>
                   ))}

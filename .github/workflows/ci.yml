@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feat/inteligencia-gestao"]
   pull_request:
     branches: [main]
 
