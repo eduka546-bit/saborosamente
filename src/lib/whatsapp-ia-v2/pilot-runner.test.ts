@@ -110,3 +110,18 @@ describe("IA V2 — piloto com áudio",()=>{
     expect(await runPilot(audio,p)).toBe("accepted");expect(sendAudio).not.toHaveBeenCalled();expect(p.send).toHaveBeenCalledOnce();
   });
 });
+
+describe("IA 2.0 — piloto com imagem",()=>{
+  const photo: PilotSnapshot={...snapshot,state:{...snapshot.state,type:"image"},
+    messages:[{...snapshot.messages[0],media_type:"image",pilot_image_interpreted:true,content:"[Descrição visual não confirmada] Prato com arroz e frango"}]};
+  it("não interpreta imagem que ainda não foi analisada",async()=>{
+    const p=setup();
+    expect(await runPilot({...photo,messages:[{...photo.messages[0],pilot_image_interpreted:false}]},p)).toBe("not_eligible");
+    expect(p.propose).not.toHaveBeenCalled();
+  });
+  it("responde por escrito, mesmo se o modelo sugerir áudio",async()=>{
+    const sendAudio=vi.fn(async()=>"accepted" as const);
+    const p=setup({reload:async()=>photo,propose:async()=>({...proposal,format:"audio"}),sendAudio});
+    expect(await runPilot(photo,p)).toBe("accepted");expect(sendAudio).not.toHaveBeenCalled();expect(p.send).toHaveBeenCalledOnce();
+  });
+});
