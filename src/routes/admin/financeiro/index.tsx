@@ -243,7 +243,7 @@ function AdminFinanceiroIndex() {
                     tickFormatter={(v) => `R$${v}`}
                   />
                   <Tooltip
-                    formatter={(v: any) => [`R$ ${Number(v).toFixed(2)}`, "Receita"]}
+                    formatter={(v: any) => [`R$ ${Number(v).toFixed(2)}`, "Valor de pedidos"]}
                     contentStyle={{
                       borderRadius: "12px",
                       border: "none",
@@ -264,7 +264,7 @@ function AdminFinanceiroIndex() {
           </div>
           </>}
         </>
-      )
+      )}
     </div>
   );
 }
