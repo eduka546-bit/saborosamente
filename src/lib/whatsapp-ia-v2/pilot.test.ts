@@ -12,13 +12,14 @@ describe("IA V2 — piloto restrito", () => {
     expect(eligiblePilot(valid)).toBe(true);
     expect(eligiblePilot({...valid,type:"audio"})).toBe(true);
     expect(eligiblePilot({...valid,type:"voice"})).toBe(true);
+    expect(eligiblePilot({...valid,type:"image"})).toBe(true);
   });
   it.each([
     { enabled: false }, { allowedNumber: undefined }, { allowedNumber: "" },
     { allowedNumber: "47999990000" }, { sender: "47999990000" },
     { sender: "5547999990001" }, { globalActive: true },
     { conversationMode: "humano" }, { conversationMode: undefined },
-    { type: "image" }, { messageId: "" }, { dedupeConfirmed: false },
+    { type: "document" }, { messageId: "" }, { dedupeConfirmed: false },
     { automaticExternal: true }, { batchSenders: [] },
     { batchSenders: ["5547999990000", "5547999990001"] },
   ])("bloqueia cenário inseguro %j", (patch) => {
