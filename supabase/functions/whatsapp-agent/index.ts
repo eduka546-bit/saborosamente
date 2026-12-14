@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { interpretPilotImage } from "../../../src/lib/whatsapp-ia-v2/image.ts";
 import { transcribeRecording } from "../../../src/lib/whatsapp-ia-v2/transcription.ts";
 import { runPilot, type PilotSnapshot } from "../../../src/lib/whatsapp-ia-v2/pilot-runner.ts";
 import { createModel } from "../../../src/lib/whatsapp-ia-v2/model.ts";
@@ -2626,7 +2627,7 @@ Deno.serve(async (req: Request) => {
       // All other messages keep the existing paused/legacy path.
       if (config?.ativo === false && webhookField === "messages" &&
           String(value?.metadata?.phone_number_id ?? "") === String(WHATSAPP_PHONE_NUMBER_ID) &&
-          mensagensComTexto.length === 1 && ["text","audio","voice"].includes(msg.type) && !tipoInteracao &&
+          mensagensComTexto.length === 1 && ["text","audio","voice","image"].includes(msg.type) && !tipoInteracao &&
           dedupeConfirmadaV2 && typeof telefone === "string" &&
           /^55[1-9]\d{9,10}$/.test(telefone) && !mensagemAutomaticaExterna(texto) &&
           !/^VALIDAR IA /i.test(texto)) {
@@ -2642,18 +2643,24 @@ Deno.serve(async (req: Request) => {
           const permit=await readPermit();
           if(permit){
             const inboundAudio=msg.type==="audio"||msg.type==="voice";
-            if(inboundAudio){
+            const inboundImage=msg.type==="image";
+            if(inboundAudio||inboundImage){
               const age=Date.now()-Number(msg.timestamp)*1000;
-              const mediaId=msg.audio?.id??msg.voice?.id;
+              const mediaId=inboundImage?msg.image?.id:(msg.audio?.id??msg.voice?.id);
               const before=await supabase.from("whatsapp_conversas").select("modo,mensagens").eq("id",conversaEntrada.id).eq("telefone",telefone).maybeSingle();
               if(before.error||before.data?.modo!=="ia"||!Array.isArray(before.data.mensagens)||
                 !/^\d{10}$/.test(String(msg.timestamp))||!Number.isFinite(age)||age<0||age>=300000||
                 typeof mediaId!=="string"||!/^\d+$/.test(mediaId))throw Error("audio_not_eligible");
               const midia=await baixarMidiaWhatsApp(mediaId);
               if(!midia||midia.bytes.length>16*1024*1024)throw Error("audio_download_failed");
-              const transcript=await transcribeRecording(new Blob([midia.buffer],{type:midia.mime}),{
-                apiKey:OPENAI_API_KEY,model:Deno.env.get("WHATSAPP_IA_V2_TRANSCRIPTION_MODEL")
-              });
+              const vision=inboundImage?await interpretPilotImage(midia.bytes,midia.mime,{apiKey:OPENAI_API_KEY}):null;
+              const review=vision && (vision.kind==="payment"||vision.kind==="sensitive"||vision.kind==="unreadable");
+              const caption=typeof msg.image?.caption==="string"?msg.image.caption.slice(0,500):"";
+              const transcript=inboundImage
+                ? review?"[Imagem recebida — revisão humana necessária]":("description" in vision!?"[Descrição visual não confirmada] "+vision.description+"\nLegenda do cliente: "+caption:"[Imagem recebida]")
+                : await transcribeRecording(new Blob([midia.buffer],{type:midia.mime}),{
+                  apiKey:OPENAI_API_KEY,model:Deno.env.get("WHATSAPP_IA_V2_TRANSCRIPTION_MODEL")
+                });
               if(transcript.length>1500)throw Error("audio_transcript_too_long");
               const [currentPermit,currentConv,currentGlobal]=await Promise.all([
                 readPermit(),
@@ -2667,8 +2674,12 @@ Deno.serve(async (req: Request) => {
               const saved=await salvarMidiaRecebida(telefone,msg.id,mediaId,midia);
               await appendMensagem(conversaEntrada.id,[],{role:"user",content:transcript,
                 timestamp:new Date(Number(msg.timestamp)*1000).toISOString(),whatsapp_message_id:msg.id,
-                media_type:msg.type,whatsapp_media_id:mediaId,pilot_transcribed:true,
+                media_type:msg.type,whatsapp_media_id:mediaId,pilot_transcribed:inboundAudio,pilot_image_interpreted:inboundImage&&!review,
                 ...(saved?{media_path:saved.path,mime_type:saved.mime}:{})});
+              if(review){
+                await registrarEvento("ia_v2_piloto",telefone,conversaEntrada.id,{resultado:"handoff",entrada:"image",motivo:vision?.kind});
+                return new Response("OK",{status:200});
+              }
               texto=transcript;
               if(mensagemAutomaticaExterna(texto)||/^VALIDAR IA /i.test(texto)){
                 return new Response("OK",{status:200});
@@ -2744,7 +2755,7 @@ Deno.serve(async (req: Request) => {
               },
               record: async (reply) => { await appendMensagem(conversaEntrada.id, [], { role: "assistant", content: reply }); },
             });
-            await registrarEvento("ia_v2_piloto", telefone, conversaEntrada.id, { resultado: result, entrada: inboundAudio?"audio":"text", formato: result==="accepted"?deliveredFormat:null });
+            await registrarEvento("ia_v2_piloto", telefone, conversaEntrada.id, { resultado: result, entrada: inboundImage?"image":inboundAudio?"audio":"text", formato: result==="accepted"?deliveredFormat:null });
             return new Response("OK", { status: 200 });
           }
         } catch {

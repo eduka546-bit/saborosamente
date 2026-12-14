@@ -2,7 +2,7 @@ import { eligiblePilot, pilotStillCurrent, type PilotState } from "./pilot.ts";
 import { previewV2, type Ports, type Turn } from "./core.ts";
 
 export const PILOT_PREFIX = "[Teste IA 2.0] ";
-export type PilotMessage = { role?: string; content?: unknown; timestamp?: unknown; whatsapp_message_id?: unknown; automatica_externa?: boolean; media_type?: string; pilot_transcribed?: boolean };
+export type PilotMessage = { role?: string; content?: unknown; timestamp?: unknown; whatsapp_message_id?: unknown; automatica_externa?: boolean; media_type?: string; pilot_transcribed?: boolean; pilot_image_interpreted?: boolean };
 export type PilotSnapshot = { state: PilotState; messages: PilotMessage[]; conversationId: string };
 export type PilotOutcome = "not_eligible" | "stale" | "ignored" | "handoff" | "shadow" | "accepted" | "uncertain" | "failed";
 export type PilotPorts = Ports & {
@@ -20,6 +20,7 @@ function current(s: PilotSnapshot, now: number): boolean {
   const audio=s.state.type==="audio"||s.state.type==="voice";
   return eligiblePilot(s.state) && last?.role === "user" &&
     (!audio || (last.pilot_transcribed===true && last.media_type===s.state.type)) &&
+    (s.state.type!=="image" || (last.pilot_image_interpreted===true && last.media_type==="image")) &&
     last.whatsapp_message_id === s.state.messageId && last.automatica_externa !== true &&
     typeof last.content === "string" && last.content.trim().length > 0 &&
     last.content.length <= 1500 && Number.isFinite(age) && age >= 0 && age < 5 * 60_000;
@@ -54,10 +55,10 @@ export async function runPilot(s: PilotSnapshot, ports: PilotPorts): Promise<Pil
   try {
     const last = s.messages.at(-1)!;
     const result = await previewV2({
-      conversationId: s.conversationId, messages: [{ id: String(last.whatsapp_message_id), kind: s.state.type==="text"?"text":"audio", text: String(last.content) }],
+      conversationId: s.conversationId, messages: [{ id: String(last.whatsapp_message_id), kind: s.state.type==="image"?"image":s.state.type==="text"?"text":"audio", text: String(last.content) }],
       history: pilotHistory(s.messages, ports.now()),
-      humanActive: false, automaticExternal: false, marketingOptOut: true, voiceEnabled: !!ports.sendAudio, preference: s.state.type==="text"?"text":"audio",
-    }, {...ports,propose:request=>ports.propose({ ...request, instructions:request.instructions+(s.state.type!=="text"&&ports.sendAudio?" Se a mensagem veio por áudio, prefira responder com format audio para uma conversa natural; mantenha as regras de texto para preços, listas, pedidos e pagamentos.":"") })});
+      humanActive: false, automaticExternal: false, marketingOptOut: true, voiceEnabled: !!ports.sendAudio, preference: s.state.type==="audio"||s.state.type==="voice"?"audio":"text",
+    }, {...ports,propose:request=>ports.propose({ ...request, instructions:request.instructions+((s.state.type==="audio"||s.state.type==="voice")&&ports.sendAudio?" Se a mensagem veio por áudio, prefira responder com format audio para uma conversa natural; mantenha as regras de texto para preços, listas, pedidos e pagamentos.":"") })});
     if (result.status === "ignored") return "ignored";
     if (result.status === "handoff") return "handoff";
     // Pilot only: no autonomous order, promotions, media, or follow-up.
