@@ -81,7 +81,7 @@ Deno.serve(async (req) => {
     if (size > 64_000) return json({error:"Entrada muito grande."},413);
     // Separate, explicitly opted-in test of the administrator's own number.
     // No WhatsApp sending, no order creation, no webhook changes.
-    if (["pilot_status","pilot_config","pilot_preview"].includes(body?.mode)) {
+    if (["pilot_status","pilot_config","pilot_preview","pilot_renew_live"].includes(body?.mode)) {
       const { data: current, error: readError } = await db.from("whatsapp_ia_v2_pilot_settings")
         .select("mode,number,expires_at,updated_at,live_number,live_revision").eq("id",1).single();
       if (readError || !current) return json({error:"Configuração do piloto indisponível."},503);
@@ -100,6 +100,41 @@ Deno.serve(async (req) => {
         if(error) return json({error:"Não foi possível salvar o piloto."},503);
         return json({pilot:{mode:parsed.mode,maskedNumber:maskPilotNumber(parsed.number),expiresAt:expires_at},sent:false});
       }
+      // Explicit renewal is limited to a previously approved exact recipient.
+      // Reauthorizing a different number or switching off clears the permit.
+      const previouslyApproved = current.mode==="shadow" && typeof current.number==="string" &&
+        /^55[1-9][0-9]{9,10}$/.test(current.number) &&
+        current.live_number===current.number && current.live_revision===current.updated_at;
+      const checkLiveConditions=async()=>{
+        const [cfg,conv]=await Promise.all([
+          db.from("agente_config").select("ativo").maybeSingle(),
+          db.from("whatsapp_conversas").select("modo").eq("telefone",current.number).maybeSingle()
+        ]);
+        return !cfg.error&&!conv.error&&cfg.data?.ativo===false&&conv.data?.modo==="ia";
+      };
+      if(body.mode==="pilot_renew_live"){
+        if(body.ownNumberConfirmed!==true||body.renewLiveConfirmed!==true||!previouslyApproved)
+          return json({error:"Somente o número real previamente autorizado pode ser renovado."},403);
+        if(!await checkLiveConditions())return json({error:"Mantenha a IA geral desligada e o atendimento individual em modo IA."},409);
+        const now=new Date();
+        const revision=now.toISOString(),expiresAt=new Date(now.getTime()+86400000).toISOString();
+        // The existing trigger first revokes the old live permit. Only the same
+        // unchanged row can receive the fresh permit; failure leaves it silent.
+        const {data:renewed,error:renewError}=await db.from("whatsapp_ia_v2_pilot_settings")
+          .update({updated_at:revision,expires_at:expiresAt})
+          .eq("id",1).eq("mode","shadow").eq("number",current.number)
+          .eq("updated_at",current.updated_at).eq("expires_at",current.expires_at)
+          .eq("live_number",current.number).eq("live_revision",current.updated_at).select("id");
+        if(renewError||renewed?.length!==1)return json({error:"Autorização alterada; consulte novamente."},409);
+        if(!await checkLiveConditions())return json({error:"Teste real pausado por alteração no atendimento."},409);
+        const {data:enabled,error:enableError}=await db.from("whatsapp_ia_v2_pilot_settings")
+          .update({live_number:current.number,live_revision:revision})
+          .eq("id",1).eq("mode","shadow").eq("number",current.number)
+          .eq("updated_at",revision).eq("expires_at",expiresAt)
+          .is("live_number",null).is("live_revision",null).select("id");
+        if(enableError||enabled?.length!==1)return json({error:"Não foi possível renovar o teste real. O envio não foi habilitado."},409);
+        return json({pilot:{mode:"shadow",live:true,renewable:true,maskedNumber:maskPilotNumber(current.number),expiresAt},sent:false});
+      }
       const active = current.mode === "shadow" && !!current.number &&
         Date.parse(String(current.expires_at)) > Date.now();
       if (body.mode === "pilot_status") {
@@ -112,7 +147,7 @@ Deno.serve(async (req) => {
           live=!cfg.error&&!conv.error&&cfg.data?.ativo===false&&conv.data?.modo==="ia";
         }
         return json({pilot:{mode:active?"shadow":"off",live,maskedNumber:active?maskPilotNumber(current.number):null,
-          expiresAt:active?current.expires_at:null},sent:false});
+          expiresAt:active?current.expires_at:null,renewable:previouslyApproved,previousMaskedNumber:previouslyApproved?maskPilotNumber(current.number):null},sent:false});
       }
       if (!active || body.ownNumberConfirmed !== true) return json({error:"Autorize seu número para este teste."},403);
       if (!modelKey?.trim() || Deno.env.get("WHATSAPP_IA_V2_SIMULATOR_ENABLED") === "false")
