@@ -67,6 +67,8 @@ type WhatsAppDraft = {
   templateSelecionado: any;
   templateVariaveis: string[];
   usarTemplate: boolean;
+  modoUtilidade?: "automatico" | "manual";
+  categoriaCampanha?: "MARKETING" | "UTILITY";
 };
 
 const EMPTY_WHATSAPP_DRAFT: WhatsAppDraft = {
@@ -314,12 +316,18 @@ function AdminCampaignPage() {
 
   // Estado para templates
   const [templateSelecionado, setTemplateSelecionado] = useState<any>(draftInicial.current.templateSelecionado);
-  const [categoriaCampanha, setCategoriaCampanha] = useState<"MARKETING" | "UTILITY">(draftInicial.current.templateSelecionado?.category === "UTILITY" ? "UTILITY" : "MARKETING");
+  const [categoriaCampanha, setCategoriaCampanha] = useState<"MARKETING" | "UTILITY">(draftInicial.current.categoriaCampanha || (draftInicial.current.templateSelecionado?.category === "UTILITY" ? "UTILITY" : "MARKETING"));
+  const [modoUtilidade,setModoUtilidade] = useState<"automatico"|"manual">(draftInicial.current.modoUtilidade || "automatico");
+  const manualUtilidade = categoriaCampanha === "UTILITY" && modoUtilidade === "manual";
+  const [templateVariaveis, setTemplateVariaveis] = useState<string[]>(draftInicial.current.templateVariaveis);
+  const [documentoFile,setDocumentoFile] = useState<File|null>(null);
+  const [confirmarManual,setConfirmarManual] = useState(false);
+  const modeloManual = manualUtilidade && templateSelecionado ? {name:templateSelecionado.name,language:templateSelecionado.language,variaveis:templateVariaveis} : undefined;
   const [cidadesRotaAviso,setCidadesRotaAviso] = useState<string[]>([]);
   const [previsaoValidada,setPrevisaoValidada] = useState<any>(null);
   const [validandoAvisos,setValidandoAvisos] = useState(false);
   const [rotaConfirmada,setRotaConfirmada] = useState(false);
-  const chavePrevisao = JSON.stringify([contatosEditaveis,cidadesRotaAviso]);
+  const chavePrevisao = JSON.stringify([contatosEditaveis,cidadesRotaAviso,modoUtilidade,modeloManual,imagemFile?.name,imagemFile?.lastModified,videoFile?.name,videoFile?.lastModified,documentoFile?.name,documentoFile?.lastModified]);
   const cidadesRotaOpcoes = ["São Bento do Sul","Corupá","Rio Negrinho","Campo Alegre","Piên","Mafra","Rio Negro"];
   const [anterior,setAnterior] = useState({telefone:"",nome:"",cidade:"",data:"",evidencia:"",solicitacao_especifica:false});
   const [salvandoAnterior,setSalvandoAnterior] = useState(false);
@@ -340,7 +348,7 @@ function AdminCampaignPage() {
     if(validandoAvisos) return;
     setValidandoAvisos(true); setRotaConfirmada(false); setPrevisaoValidada(null);
     try {
-      const {data,error} = await supabase.functions.invoke("whatsapp-campanha-enviar",{body:{action:"prever_avisos",contatos:contatosEditaveis.filter(t=>t.trim()),cidades:cidadesRotaAviso}});
+      const {data,error} = await supabase.functions.invoke("whatsapp-campanha-enviar",{body:{action:"prever_avisos",contatos:contatosEditaveis.filter(t=>t.trim()),cidades:cidadesRotaAviso,manual:modeloManual}});
       if(error || !data?.success) {
         const detalhe = error?.context instanceof Response ? await error.context.json().catch(()=>null) : null;
         throw Error(detalhe?.error || data?.error || error?.message || "Falha ao validar avisos.");
@@ -350,10 +358,25 @@ function AdminCampaignPage() {
   };
   const enviarAvisosValidados = async () => {
     if(validandoAvisos || !rotaConfirmada || previsaoValidada?.chave!==chavePrevisao || !previsaoValidada?.elegiveis?.length) return;
+    if(manualUtilidade && (!modeloManual || !confirmarManual)) return;
     if(!window.confirm("Confirma o envio dos avisos solicitados para "+previsaoValidada.elegiveis.length+" destinatários?")) return;
     setValidandoAvisos(true);
     try {
-      const {data,error}=await supabase.functions.invoke("whatsapp-campanha-enviar",{body:{action:"enviar_avisos",contatos:contatosEditaveis.filter(t=>t.trim()),cidades:cidadesRotaAviso,nome_campanha:nomesCampanha,confirmar_rota:true}});
+      const format=manualUtilidade?templateSelecionado?.headerFormat:null;
+      const arquivo=format==="IMAGE"?imagemFile:format==="VIDEO"?videoFile:format==="DOCUMENT"?documentoFile:null;
+      let url:string|null=null;
+      if (["IMAGE","VIDEO","DOCUMENT"].includes(format)) {
+        if (!arquivo) throw Error("Selecione a mídia do cabeçalho.");
+        if (format==="IMAGE" && !["image/jpeg","image/png"].includes(arquivo.type)) throw Error("Use JPG ou PNG.");
+        if (format==="VIDEO" && arquivo.type!=="video/mp4") throw Error("Use MP4.");
+        if (format==="DOCUMENT" && arquivo.type!=="application/pdf") throw Error("Use PDF.");
+        const extensao=format==="DOCUMENT"?"pdf":format==="VIDEO"?"mp4":arquivo.type==="image/png"?"png":"jpg";
+        const path="aviso-"+crypto.randomUUID()+"."+extensao;
+        const {error:uploadError}=await supabase.storage.from("campanhas").upload(path,arquivo,{contentType:arquivo.type,upsert:false});
+        if(uploadError) throw uploadError;
+        url=supabase.storage.from("campanhas").getPublicUrl(path).data.publicUrl;
+      }
+      const {data,error}=await supabase.functions.invoke("whatsapp-campanha-enviar",{body:{action:"enviar_avisos",contatos:contatosEditaveis.filter(t=>t.trim()),cidades:cidadesRotaAviso,nome_campanha:nomesCampanha,confirmar_rota:true,manual:modeloManual?{...modeloManual,snapshot:previsaoValidada.snapshot,...(format==="DOCUMENT"?{document_url:url}:{})}:undefined,imagem_url:format==="IMAGE"?url:null,video_url:format==="VIDEO"?url:null}});
       if(error || !data?.success) {
         const detalhe = error?.context instanceof Response ? await error.context.json().catch(()=>null) : null;
         throw Error(detalhe?.error || data?.error || error?.message || "Falha ao iniciar campanha.");
@@ -365,7 +388,6 @@ function AdminCampaignPage() {
       setTabAtivo("historico");
     } catch(e:any){toast.error(e.message);} finally{setValidandoAvisos(false);}
   };
-  const [templateVariaveis, setTemplateVariaveis] = useState<string[]>(draftInicial.current.templateVariaveis);
   const dadosPorTelefoneAviso = new Map<string, DadosAviso[]>();
   for (const contato of [...clientesDinamicos, ...dadosAvisosListas]) {
     const chave = telefoneCampanhaNormalizado(contato.telefone);
@@ -414,11 +436,11 @@ function AdminCampaignPage() {
     }
     setRascunhoSalvo(writeCampaignDraft(WHATSAPP_DRAFT_KEY, {
       nome: nomesCampanha, mensagem, midiaTipo, contatosEditaveis,
-      mostrarListaCompleta, listaCarregada, templateSelecionado, templateVariaveis, usarTemplate,
+      mostrarListaCompleta, listaCarregada, templateSelecionado, templateVariaveis, usarTemplate, modoUtilidade, categoriaCampanha,
     } satisfies WhatsAppDraft));
   }, [
     nomesCampanha, mensagem, midiaTipo, contatosEditaveis, mostrarListaCompleta,
-    listaCarregada, templateSelecionado, templateVariaveis, usarTemplate,
+    listaCarregada, templateSelecionado, templateVariaveis, usarTemplate, modoUtilidade, categoriaCampanha,
   ]);
 
   useEffect(() => {
@@ -554,8 +576,8 @@ function AdminCampaignPage() {
     refetchInterval: campanhaDetalhes ? 60000 : false,
   });
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    let file = e.target.files?.[0];
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
@@ -563,6 +585,17 @@ function AdminCampaignPage() {
       return;
     }
 
+    if (file.type === "image/webp") {
+      try {
+        const bitmap=await createImageBitmap(file);
+        const canvas=document.createElement("canvas"); canvas.width=bitmap.width; canvas.height=bitmap.height;
+        canvas.getContext("2d")!.drawImage(bitmap,0,0); bitmap.close();
+        const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/png"));
+        if(!blob) throw Error("Falha na conversão");
+        file=new File([blob],file.name.replace(/\.webp$/i,".png"),{type:"image/png"});
+      } catch { toast.error("Não foi possível converter a imagem WEBP. Use JPG ou PNG."); return; }
+    }
+    if (!["image/jpeg","image/png"].includes(file.type)) { toast.error("Use JPG, PNG ou WEBP."); return; }
     if (file.size > 5 * 1024 * 1024) {
       toast.error("Imagem muito grande (máximo 5MB)");
       return;
@@ -881,7 +914,17 @@ function AdminCampaignPage() {
         );
       }
 
+      let documentUrl: string | null = null;
+      if (templateSelecionado.headerFormat === "DOCUMENT") {
+        if(!documentoFile || documentoFile.type!=="application/pdf" || documentoFile.size>20*1024*1024) throw Error("Selecione um PDF de até 20 MB.");
+        const path="campanha-doc-"+crypto.randomUUID()+".pdf";
+        const {error}=await supabase.storage.from("campanhas").upload(path,documentoFile,{contentType:"application/pdf",upsert:false});
+        if(error) throw error;
+        documentUrl=supabase.storage.from("campanhas").getPublicUrl(path).data.publicUrl;
+        imagem=null;video=null;tipo_midia="nenhuma";
+      }
       const templateConfig = {
+        ...(documentUrl?{document_url:documentUrl}:{}),
         category: categoriaCampanha,
         name: templateSelecionado.name as string,
         language: templateSelecionado.language as string,
@@ -924,14 +967,15 @@ function AdminCampaignPage() {
       // Primeiro cadastra a mídia na Meta. Se o vídeo for incompatível, não cria
       // nem dispara uma campanha que falharia para todos os destinatários.
       let mediaId: string | null = null;
-      if (imagemUrl || videoUrl) {
+      if (imagemUrl || videoUrl || documentUrl) {
         const { data: preparacao, error: preparacaoErro } = await supabase.functions.invoke(
           "whatsapp-campanha-enviar",
           { body: {
             action: "validar_midia",
             imagem_url: imagemUrl,
             video_url: videoUrl,
-            midia_tipo: tipo_midia,
+            midia_tipo: documentUrl?"documento":tipo_midia,
+            document_url: documentUrl,
           } },
         );
         if (preparacaoErro) {
@@ -954,7 +998,7 @@ function AdminCampaignPage() {
             mensagem: msg,
             imagem_url: imagemUrl,
             video_url: videoUrl,
-            midia_tipo: tipo_midia,
+            midia_tipo: documentUrl?"documento":tipo_midia,
             template_name: templateConfig.name,
             template_config: templateConfig,
             status: "rascunho",
@@ -975,16 +1019,12 @@ function AdminCampaignPage() {
           mensagem: msg,
           imagem_url: imagemUrl,
           video_url: videoUrl,
-          midia_tipo: tipo_midia,
+          midia_tipo: documentUrl?"documento":tipo_midia,
           media_id: mediaId,
           template:
             usarTemplate && templateSelecionado
               ? {
-                  category: categoriaCampanha,
-                  name: templateSelecionado.name,
-                  language: templateSelecionado.language,
-                  variaveis: templateVariaveis,
-                  headerFormat: templateSelecionado.headerFormat,
+                  ...templateConfig,
                 }
               : null,
         },
@@ -1041,6 +1081,7 @@ function AdminCampaignPage() {
       setImagemPreview(null);
       setVideoFile(null);
       setVideoPreview(null);
+      setDocumentoFile(null);
       setMidiaTipo("nenhuma");
       setTemplateSelecionado(null);
       setTemplateVariaveis([]);
@@ -1398,6 +1439,7 @@ function AdminCampaignPage() {
               <Textarea
                 placeholder="Digite a mensagem que será enviada..."
                 value={mensagem}
+                readOnly={usarTemplate && !!templateSelecionado}
                 onChange={(e) => setMensagem(e.target.value)}
                 className="rounded-lg border-gray-200 min-h-[150px] resize-none"
               />
@@ -1448,13 +1490,16 @@ function AdminCampaignPage() {
 
                   <div className="grid grid-cols-2 gap-2">
                     {(["MARKETING", "UTILITY"] as const).map(categoria => (
-                      <button type="button" key={categoria} onClick={() => { if(categoria !== categoriaCampanha) { setCategoriaCampanha(categoria); setTemplateSelecionado(null); setTemplateVariaveis([]); setMensagem(""); } }} className={`rounded-xl border p-3 text-left text-sm ${categoriaCampanha === categoria ? "border-green-600 bg-green-50 text-green-800" : "border-gray-200 text-gray-600"}`}>
+                      <button type="button" key={categoria} onClick={() => { if(categoria !== categoriaCampanha) { setCategoriaCampanha(categoria); setModoUtilidade("automatico"); setConfirmarManual(false); setPrevisaoValidada(null); setRotaConfirmada(false); setTemplateSelecionado(null); setTemplateVariaveis([]); setMensagem(""); } }} className={`rounded-xl border p-3 text-left text-sm ${categoriaCampanha === categoria ? "border-green-600 bg-green-50 text-green-800" : "border-gray-200 text-gray-600"}`}>
                         <strong>{nomeCategoria(categoria)}</strong>
                         <span className="block text-xs mt-1">R$ {categoria === "UTILITY" ? "0,035" : "0,3217"} por entrega (referência)</span>
                       </button>
                     ))}
                   </div>
-                  {categoriaCampanha === "UTILITY" && <div className="rounded-xl border border-green-200 bg-green-50/50 p-3 space-y-2">
+                  {categoriaCampanha === "UTILITY" && <div className="grid grid-cols-2 gap-2">
+                    {(["automatico","manual"] as const).map(modo=><button type="button" key={modo} onClick={()=>{if(modo!==modoUtilidade){setModoUtilidade(modo);setTemplateSelecionado(null);setTemplateVariaveis([]);setMensagem("");setConfirmarManual(false);setPrevisaoValidada(null);setRotaConfirmada(false);}}} className={`border rounded-lg p-3 text-sm ${modo===modoUtilidade?"border-green-600 bg-green-50 text-green-800":"border-gray-200"}`}>{modo==="automatico"?"Automático (entregas)":"Escolher template"}</button>)}
+                  </div>}
+                  {categoriaCampanha === "UTILITY" && !manualUtilidade && <div className="rounded-xl border border-green-200 bg-green-50/50 p-3 space-y-2">
                     <p className="text-sm font-semibold text-green-900">Seleção automática de modelos</p>
                     <p className="text-xs text-gray-600">O sistema escolhe o modelo e preenche nome e cidade para cada destinatário. Não é necessário selecionar um template.</p>
                     {([{name:"utilidade_entrega",label:"Com nome"},{name:"utilidade_sem_nome_entrega",label:"Sem nome"}]).map(item => {
@@ -1467,13 +1512,14 @@ function AdminCampaignPage() {
                     })}
                   </div>}
                   {/* Dropdown de templates */}
-                  {categoriaCampanha === "MARKETING" && templates.length > 0 && (
+                  {(categoriaCampanha === "MARKETING" || manualUtilidade) && templates.length > 0 && (
                     <select
-                      value={templateSelecionado?.name || ""}
+                      value={templateSelecionado ? templateSelecionado.name+"|"+templateSelecionado.language : ""}
                       onChange={(e) => {
-                        const t = templates.find((t: any) => t.name === e.target.value && t.category === categoriaCampanha && t.status === "APPROVED");
+                        const t = templates.find((t: any) => t.name+"|"+t.language === e.target.value && t.category === categoriaCampanha && t.status === "APPROVED");
                         setTemplateSelecionado(t || null);
-                        setTemplateVariaveis(t ? Array(t.numVars).fill("") : []);
+                        setTemplateVariaveis(t ? Array.from({length:t.numVars},(_,i)=>manualUtilidade && i===0 && /ol[áa][,\s]+\{\{1\}\}/i.test(t.body) ? "{{nome}}" : "") : []);
+                        setConfirmarManual(false);setPrevisaoValidada(null);setRotaConfirmada(false);
                         if (t) setMensagem(t.body);
                       }}
                       className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-medium"
@@ -1482,7 +1528,7 @@ function AdminCampaignPage() {
                       {templates
                         .filter((t: any) => t.status === "APPROVED" && t.category === categoriaCampanha)
                         .map((t: any) => (
-                          <option key={t.name} value={t.name}>
+                          <option key={t.name+"|"+t.language} value={t.name+"|"+t.language}>
                             {t.name} ({t.language}) — {t.status}
                           </option>
                         ))}
@@ -1490,7 +1536,7 @@ function AdminCampaignPage() {
                   )}
 
                   {/* Preview e variáveis do template */}
-                  {categoriaCampanha === "MARKETING" && templateSelecionado && (
+                  {(categoriaCampanha === "MARKETING" || manualUtilidade) && templateSelecionado && (
                     <div className="bg-gray-50 rounded-lg p-4 space-y-3">
                       {templateSelecionado.header && (
                         <p className="text-xs font-bold text-gray-500 uppercase">
@@ -1498,8 +1544,11 @@ function AdminCampaignPage() {
                         </p>
                       )}
                       <div className="bg-white rounded-lg p-3 border text-sm text-gray-800 whitespace-pre-wrap">
-                        {templateSelecionado.body}
+                        {String(templateSelecionado.body||"").replace(/\{\{(\d+)\}\}/g,(match,n)=>{const value=templateVariaveis[Number(n)-1];return value==="{{nome}}"?"Maria":value==="{{cidade}}"?"Rio Negrinho":value||match;})}
                       </div>
+                      {templateSelecionado.headerFormat && ["IMAGE","VIDEO","DOCUMENT"].includes(templateSelecionado.headerFormat) && <p className="text-xs font-medium">Cabeçalho obrigatório: {templateSelecionado.headerFormat==="IMAGE"?"Imagem (JPG/PNG)":templateSelecionado.headerFormat==="VIDEO"?"Vídeo MP4":"Documento PDF"}</p>}
+                      {templateSelecionado.headerFormat==="DOCUMENT" && <Input type="file" accept="application/pdf" onChange={e=>{const f=e.target.files?.[0];if(f && (f.type!=="application/pdf"||f.size>20*1024*1024)){toast.error("Use PDF de até 20 MB.");return;}setDocumentoFile(f||null);}}/>}
+                      {templateSelecionado.buttons?.map((b:any,i:number)=><div key={i} className="text-center text-sm border rounded p-2 bg-white text-blue-700">{b.text}</div>)}
                       {templateSelecionado.footer && (
                         <p className="text-xs text-gray-400">{templateSelecionado.footer}</p>
                       )}
@@ -1510,10 +1559,12 @@ function AdminCampaignPage() {
                           <p className="text-xs font-bold text-gray-600">
                             Preencha as variáveis ({templateSelecionado.numVars} no total):
                           </p>
+                          {manualUtilidade && <><p className="text-xs text-gray-600">Use {"{{nome}}"} para primeiro nome, {"{{cidade}}"} para cidade ou digite um valor fixo. Contatos sem dado obrigatório não serão enviados.</p><datalist id="variaveis-aviso-manual"><option value="{{nome}}"/><option value="{{cidade}}"/></datalist></>}
                           {Array.from({ length: templateSelecionado.numVars }).map((_, i) => (
                             <div key={i} className="flex items-center gap-2">
                               <span className="text-xs font-bold text-[#5850ec] w-8">{`{{${i + 1}}}`}</span>
                               <Input
+                                list={manualUtilidade?"variaveis-aviso-manual":undefined}
                                 placeholder={
                                   templateSelecionado.varExamples?.[i] || `Valor ${i + 1}`
                                 }
@@ -1532,7 +1583,7 @@ function AdminCampaignPage() {
                     </div>
                   )}
 
-                  {categoriaCampanha === "MARKETING" && !templateSelecionado && templates.length > 0 && (
+                  {(categoriaCampanha === "MARKETING" || manualUtilidade) && !templateSelecionado && templates.length > 0 && (
                     <p className="text-xs text-amber-600 bg-amber-50 rounded p-2">
                       ⚠️ Selecione um template para enviar para clientes sem histórico de conversa
                     </p>
@@ -1870,7 +1921,7 @@ function AdminCampaignPage() {
               <p className="text-xs mt-1">Estimativa se todos forem entregues e tarifados. A cobrança efetiva é definida pela Meta.</p>
               {categoriaCampanha === "UTILITY" && <p className="text-xs mt-1">Diferença simulada em relação ao marketing: {formatarMoeda(new Set(contatosEditaveis.map(t => t.replace(/\D/g, "")).filter(Boolean)).size * (TARIFA_MARKETING_BR - TARIFA_UTILIDADE_BR))}</p>}
             </div>
-            {categoriaCampanha === "UTILITY" && <div className="rounded-xl border border-blue-200 bg-white p-4 space-y-3">
+            {categoriaCampanha === "UTILITY" && !manualUtilidade && <div className="rounded-xl border border-blue-200 bg-white p-4 space-y-3">
               <div><strong className="text-sm">Prévia de personalização dos avisos</strong><p className="text-xs text-gray-500">Simulação com os cadastros disponíveis. Não confirma autorização nem dispara mensagens.</p></div>
               <div className="grid grid-cols-3 gap-2 text-xs">
                 <div className="rounded-lg bg-green-50 p-2">Com nome<strong className="block text-lg">{previaAvisos.filter(c => c.cidade && c.nome).length}</strong></div>
@@ -1894,6 +1945,7 @@ function AdminCampaignPage() {
             </div>}
             {categoriaCampanha === "UTILITY" && <div className="rounded-xl border border-green-200 p-4 space-y-3">
               <h3 className="font-bold text-sm">Validar e enviar avisos de entrega</h3>
+              {manualUtilidade && <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmarManual} onChange={e=>{setConfirmarManual(e.target.checked);setRotaConfirmada(false);}}/>Confirmo que o modelo escolhido comunica a entrega de amanhã solicitada pelos destinatários, sem oferta comercial.</label>}
               <details className="rounded-lg border border-gray-200 p-3">
                 <summary className="cursor-pointer text-sm font-medium">Aproveitar solicitação documentada do WhatsApp anterior</summary>
                 <p className="mt-2 text-xs text-gray-600">Registre apenas solicitações de avisos de entrega que o cliente realmente fez. A autorização genérica de marketing não equivale a essa solicitação. Não sobrescreve cancelamentos.</p>
@@ -1909,15 +1961,15 @@ function AdminCampaignPage() {
               </details>
               <p className="text-xs text-gray-600">Selecione as cidades que terão entregas amanhã. A fila será montada apenas com números inscritos, sem descadastro, usando a cidade e o nome registrados na solicitação. A agenda semanal será conferida pelo servidor.</p>
               <div className="grid gap-2 sm:grid-cols-2">{cidadesRotaOpcoes.map(c=> <label key={c} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cidadesRotaAviso.includes(c)} disabled={validandoAvisos} onChange={e=>{setRotaConfirmada(false);setCidadesRotaAviso(old=>e.target.checked?[...old,c]:old.filter(x=>x!==c));}}/>{c}</label>)}</div>
-              <Button type="button" variant="outline" disabled={validandoAvisos||!cidadesRotaAviso.length||!contatosEditaveis.length||contatosEditaveis.length>LIMITE_CAMPANHA} onClick={()=>void consultarAvisos()}>{validandoAvisos?"Consultando...":"Validar destinatários e modelos na Meta"}</Button>
+              <Button type="button" variant="outline" disabled={validandoAvisos||!cidadesRotaAviso.length||!contatosEditaveis.length||contatosEditaveis.length>LIMITE_CAMPANHA||(manualUtilidade&&(!modeloManual||!confirmarManual||templateVariaveis.some(v=>!v.trim())))} onClick={()=>void consultarAvisos()}>{validandoAvisos?"Consultando...":"Validar destinatários e modelos na Meta"}</Button>
               {previsaoValidada?.chave===chavePrevisao && <div className="space-y-3">
                 <p className="text-sm font-bold">{previsaoValidada.elegiveis.length} elegíveis · {previsaoValidada.excluidos} excluídos</p>
                 <p className="text-xs">Entrega: {previsaoValidada.data_entrega} · {previsaoValidada.cidades.join(", ")||"Nenhuma cidade na rota"}</p>
                 <p className="text-sm">Custo estimado dos elegíveis: {custoCategoria(previsaoValidada.elegiveis.length,"UTILITY")}</p>
-                <div className="max-h-48 overflow-y-auto text-xs divide-y">{previsaoValidada.elegiveis.slice(0,100).map((c:any)=><p className="py-1" key={c.telefone}>•••• {c.telefone.slice(-4)} · {c.nome||"Sem nome"} · {c.cidade} · {c.modelo}</p>)}</div>
+                <div className="max-h-48 overflow-y-auto text-xs divide-y">{previsaoValidada.elegiveis.slice(0,100).map((c:any)=><p className="py-1" key={c.telefone}>•••• {c.telefone.slice(-4)} · {c.nome||"Sem nome"} · {c.cidade} · {c.modelo}{manualUtilidade && <span className="block text-gray-600 whitespace-pre-wrap">{String(previsaoValidada.corpo||"").replace(/\{\{(\d+)\}\}/g,(match,n)=>{const valor=templateVariaveis[Number(n)-1];return valor==="{{nome}}"?c.nome:valor==="{{cidade}}"?c.cidade:valor||match;})}</span>}</p>)}</div>
                 {!previsaoValidada.elegiveis.length && <p className="rounded-lg bg-amber-50 p-2 text-xs">Nenhuma solicitação específica elegível registrada. Os contatos podem solicitar pelo WhatsApp escrevendo QUERO AVISOS DE ENTREGA EM seguido da cidade. Autorizações anteriores precisam ser documentadas antes de serem aproveitadas.</p>}
                 <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={rotaConfirmada} disabled={!previsaoValidada.elegiveis.length||validandoAvisos||previsaoValidada.cidades.length!==cidadesRotaAviso.length} onChange={e=>setRotaConfirmada(e.target.checked)}/>Confirmo que haverá entrega amanhã nas cidades selecionadas.</label>
-                <Button type="button" disabled={validandoAvisos||!rotaConfirmada||!previsaoValidada.elegiveis.length} onClick={()=>void enviarAvisosValidados()}>Enviar {previsaoValidada.elegiveis.length} avisos validados</Button>
+                <Button type="button" disabled={validandoAvisos||!rotaConfirmada||!previsaoValidada.elegiveis.length||(manualUtilidade&&(!confirmarManual||!previsaoValidada.modelo_manual||(templateSelecionado?.headerFormat==="IMAGE"&&!imagemFile)||(templateSelecionado?.headerFormat==="VIDEO"&&!videoFile)||(templateSelecionado?.headerFormat==="DOCUMENT"&&!documentoFile)))} onClick={()=>void enviarAvisosValidados()}>Enviar {previsaoValidada.elegiveis.length} avisos validados</Button>
               </div>}
             </div>}
             {/* Botão de Enviar */}
@@ -1962,7 +2014,7 @@ function AdminCampaignPage() {
                 <div className="flex-1 bg-gradient-to-b from-gray-100 to-white rounded-b-2xl p-3 overflow-hidden flex flex-col">
                   {/* Mensagem */}
                   <div className="bg-[#5850ec] text-white rounded-xl rounded-tr-none p-2 text-xs mb-2 break-words max-w-[80%]">
-                    {mensagem || "Sua mensagem aparecerá aqui..."}
+                    {usarTemplate && templateSelecionado ? String(templateSelecionado.body||"").replace(/\{\{(\d+)\}\}/g,(match,n)=>{const v=templateVariaveis[Number(n)-1];return manualUtilidade?(v==="{{nome}}"?"Maria":v==="{{cidade}}"?"Rio Negrinho":v||match):v||match;}) : mensagem || "Sua mensagem aparecerá aqui..."}
                   </div>
 
                   {/* Imagem */}

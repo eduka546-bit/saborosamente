@@ -227,6 +227,20 @@ Deno.serve(async (req: Request) => {
       }[];
     };
 
+    // Meta paginates the list; retain every approved model in the selector.
+    let cursor = (data as { paging?: { cursors?: { after?: string }; next?: string } }).paging;
+    const seen = new Set<string>();
+    while (cursor?.next && cursor.cursors?.after && !seen.has(cursor.cursors.after)) {
+      const after = cursor.cursors.after;
+      seen.add(after);
+      const page = await fetch(url + "&after=" + encodeURIComponent(after), {
+        headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` },
+      });
+      const result = await page.json();
+      if (!page.ok || !Array.isArray(result.data)) throw Error("Não foi possível carregar todos os templates.");
+      data.data.push(...result.data);
+      cursor = result.paging;
+    }
     console.log("Total templates recebidos:", data.data?.length || 0);
 
     const templates = (data.data || []).map((t) => {
@@ -237,7 +251,7 @@ Deno.serve(async (req: Request) => {
 
       const bodyText = body?.text || "";
       const varMatches = bodyText.match(/\{\{\d+\}\}/g) || [];
-      const numVars = varMatches.length;
+      const numVars = new Set(varMatches).size;
 
       return {
         name: t.name,
