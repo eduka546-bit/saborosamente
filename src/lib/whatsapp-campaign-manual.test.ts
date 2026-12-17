@@ -54,10 +54,17 @@ describe("seleção manual de aviso de entrega", () => {
   });
   it("continua bloqueando mudanças reais no texto, formato ou botão", () => {
     const snapshot = validarModeloAvisoManual([modelo], config).snapshot;
-    const textoAlterado = { ...modelo, components: [{ ...modelo.components[0] }, { type: "BODY", text: "Olá! Amanhã não haverá entrega." }] };
+    const textoAlterado = { ...modelo, components: [
+      { ...modelo.components[0] },
+      { type: "BODY", text: "Olá, {{1}}! Amanhã a entrega foi alterada." },
+    ] };
     const headerAlterado = { ...modelo, components: [{ type: "HEADER", format: "VIDEO" }, modelo.components[1]] };
+    const botaoAlterado = { ...modelo, components: [...modelo.components, {
+      type: "BUTTONS", buttons: [{ type: "QUICK_REPLY", text: "Confirmar agora" }],
+    }] };
     expect(() => validarModeloAvisoManual([textoAlterado], { ...config, snapshot })).toThrow("alterado na Meta");
     expect(() => validarModeloAvisoManual([headerAlterado], { ...config, snapshot })).toThrow("alterado na Meta");
+    expect(() => validarModeloAvisoManual([botaoAlterado], { ...config, snapshot })).toThrow("alterado na Meta");
   });
   it("mantém compatibilidade com snapshots antigos quando só os exemplos mudaram", () => {
     const legado = JSON.stringify([
