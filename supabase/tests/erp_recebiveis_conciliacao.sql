@@ -50,3 +50,43 @@ reset role;
 set role anon;
 do $$declare blocked boolean:=false;begin begin perform 1 from public.erp_recebiveis_vendas;exception when insufficient_privilege then blocked:=true;end;if not blocked then raise exception 'anon acessou recebíveis';end if;end $$;
 reset role;
+
+-- Costing fixtures: mirror the relevant production schema without real records.
+create table public.cozinha_fornecedores(id uuid primary key);
+create table public.cozinha_compras(id uuid primary key);
+create table public.cozinha_ingredientes(id uuid primary key,nome text,unidade_medida text,ativo boolean);
+create table public.cozinha_lotes_producao(id uuid primary key,quantidade_inicial integer,data_fabricacao date);
+\ir ../migrations/20261221170000_erp_documentos_fiscais.sql
+\ir ../migrations/20261221183000_erp_custos_producao.sql
+insert into public.cozinha_ingredientes values('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','Arroz','g',true);
+insert into public.cozinha_lotes_producao values
+ ('cccccccc-cccc-cccc-cccc-cccccccccccc',10,'2026-01-03'),
+ ('dddddddd-dddd-dddd-dddd-dddddddddddd',5,'2026-01-04'),
+ ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',5,'2026-01-04');
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+insert into public.erp_documentos_fiscais(id,direcao,modelo,numero,serie,chave_acesso,emitente_nome,emitente_documento,data_emissao,valor_total,origem,itens,xml_original)
+values('ffffffff-ffff-ffff-ffff-ffffffffffff','Entrada','55','1','1',repeat('1',44),'Fornecedor','12345678000199','2026-01-01',100,'XML','[{"descricao":"Arroz","valorTotal":100}]','<fixture/>');
+do $$
+declare compra uuid; lote uuid; bloqueado boolean;
+begin
+ compra:=public.erp_registrar_custo_compra('ffffffff-ffff-ffff-ffff-ffffffffffff',0,'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',10,100,'10 kg conferidos');
+ if (select unidade from public.erp_custos_compras where id=compra)<>'kg' then raise exception 'Unidade normalizada incorreta'; end if;
+ bloqueado:=false;
+ begin perform public.erp_registrar_custo_compra('ffffffff-ffff-ffff-ffff-ffffffffffff',0,'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',10,100,'Duplicado');exception when others then bloqueado:=true;end;
+ if not bloqueado then raise exception 'Compra duplicada permitida';end if;
+ lote:=public.erp_registrar_custo_lote('cccccccc-cccc-cccc-cccc-cccccccccccc',jsonb_build_array(jsonb_build_object('compra_id',compra,'quantidade',6)),10,5,'Consumo de 6 kg, embalagens e gás');
+ if (select materiais+embalagens+outros from public.erp_custos_lotes where id=lote)<>75 then raise exception 'Custo total incorreto';end if;
+ bloqueado:=false;
+ begin perform public.erp_registrar_custo_lote('dddddddd-dddd-dddd-dddd-dddddddddddd',jsonb_build_array(jsonb_build_object('compra_id',compra,'quantidade',5)),0,0,'Excesso');exception when others then bloqueado:=true;end;
+ if not bloqueado then raise exception 'Consumo excedente permitido';end if;
+ perform public.erp_registrar_custo_lote('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',jsonb_build_array(jsonb_build_object('compra_id',compra,'quantidade',4)),0,0,'Consumo restante');
+ if (select sum(custo) from public.erp_custos_lote_itens where compra_custo_id=compra)<>100 then raise exception 'Alocação não preservou custo de aquisição';end if;
+end $$;
+select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
+do $$declare bloqueado boolean:=false;begin
+ if exists(select 1 from public.erp_custos_compras) then raise exception 'RLS permitiu leitura dos custos';end if;
+ begin perform public.erp_registrar_custo_compra('ffffffff-ffff-ffff-ffff-ffffffffffff',0,'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',10,100,'Tentativa');exception when others then bloqueado:=true;end;
+ if not bloqueado then raise exception 'Não admin registrou custo';end if;
+end $$;
+reset role;
