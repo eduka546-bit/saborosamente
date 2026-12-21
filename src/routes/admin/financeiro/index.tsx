@@ -27,6 +27,13 @@ const panel="rounded-xl border border-gray-200 bg-white p-4 md:p-5";
 const categories=["Vendas","Ingredientes e insumos","Embalagens","Aluguel","Energia elétrica","Água","Gás","Funcionários","Encargos e benefícios","Marketing","Contabilidade","Internet e telefone","Sistemas e assinaturas","Manutenção","Limpeza e higiene","Entrega e combustível","Taxas de pagamento","Impostos","Pró-labore","Equipamentos","Ajustes identificados","Outros"];
 const tabs=["Visão geral","Lançamentos","Recebíveis","Contas","Conciliação","Taxas","Fornecedores","Fiscal","Compras e custos","Produção e estoque","Entradas de estoque","CMV e DRE","Fechamento","Projeção","Rateios","Patrimônio","Pessoal","Orçamento","Rentabilidade","Recorrências","Config. fiscal"] as const;
 type Tab=typeof tabs[number];
+const grupos:{nome:string;abas:Tab[]}[]=[
+ {nome:"Financeiro",abas:["Visão geral","Lançamentos","Recebíveis","Contas","Conciliação","Taxas","Recorrências","Projeção"]},
+ {nome:"Compras e produção",abas:["Fornecedores","Compras e custos","Entradas de estoque","Produção e estoque","Rateios"]},
+ {nome:"Gestão",abas:["CMV e DRE","Rentabilidade","Orçamento","Fechamento"]},
+ {nome:"Fiscal",abas:["Fiscal","Config. fiscal"]},
+ {nome:"Estrutura",abas:["Patrimônio","Pessoal"]}
+];
 type Draft=Omit<Movimento,"id"|"valor"> & {valor:string};
 const blank=():Draft=>({descricao:"",tipo:"Despesa",categoria:"Ingredientes e insumos",natureza:"Variável",centro:"Cozinha",valor:"",competencia:hoje(),vencimento:hoje(),liquidacao:null,status:"Pendente",conta_id:null,destino_id:null,documento:null,observacao:null});
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="block space-y-1"><span className="text-xs font-semibold text-gray-600">{label}</span>{children}</label>}
@@ -98,7 +105,10 @@ function Financeiro(){
   }
   return <><AdminHeader/><main className="mx-auto max-w-[1450px] space-y-5 p-4 md:p-7">
     <header className="flex flex-wrap items-center justify-between gap-4"><div><h1 className="text-2xl font-bold text-[#075636]">Financeiro</h1><p className="text-sm text-gray-500">Controle de caixa, despesas e recebimentos da SaborosaMente.</p></div><div className="flex flex-wrap gap-2"><Link to="/admin/custos" className={secondary}>Custos e simulações</Link><Link to="/admin/financeiro/transacoes" className={secondary}>Pedidos</Link><button className={primary} onClick={start}>+ Novo lançamento</button></div></header>
-    <nav className="flex gap-2 overflow-x-auto border-b">{tabs.map(t=><button key={t} onClick={()=>setTab(t)} className={"whitespace-nowrap border-b-2 px-3 py-3 text-sm font-semibold "+(tab===t?"border-[#086e45] text-[#086e45]":"border-transparent text-gray-500")}>{t}</button>)}</nav>
+    <nav aria-label="Módulos do ERP" className="rounded-xl border border-gray-200 bg-white p-3 space-y-3">
+      <div className="flex gap-2 overflow-x-auto pb-1">{grupos.map(g=><button key={g.nome} aria-current={g.abas.includes(tab)?"page":undefined} onClick={()=>{if(!g.abas.includes(tab))setTab(g.abas[0]);}} className={"shrink-0 rounded-lg px-3 py-2 text-sm font-semibold "+(g.abas.includes(tab)?"bg-[#086e45] text-white":"bg-gray-100 text-gray-700 hover:bg-gray-200")}>{g.nome}</button>)}</div>
+      <div className="flex flex-wrap gap-1 border-t pt-2">{(grupos.find(g=>g.abas.includes(tab))?.abas??grupos[0].abas).map(t=><button key={t} aria-current={tab===t?"page":undefined} onClick={()=>setTab(t)} className={"rounded-md px-3 py-2 text-sm font-medium "+(tab===t?"bg-green-50 text-[#086e45] ring-1 ring-green-200":"text-gray-600 hover:bg-gray-50")}>{t}</button>)}</div>
+    </nav>
     {(tab==="Visão geral"||tab==="Lançamentos")&&<div className="flex items-center gap-3"><label htmlFor="fin-month" className="text-sm font-medium">Competência / período</label><input id="fin-month" type="month" value={month} onChange={e=>{if(e.target.value)setMonth(e.target.value)}} className={field+" max-w-44"}/></div>}
     {tab==="Config. fiscal"?<ErpCadastroFiscal/>:tab==="Recorrências"?<ErpRecorrencias/>:(tab==="Fiscal"||tab==="Fornecedores")?<ErpFiscal view={tab}/>:q.isPending?<p className={panel}>Carregando financeiro…</p>:q.isError?<div role="alert" className={panel+" text-red-700"}><p>Não foi possível carregar os dados financeiros. Confira a permissão e a migração.</p><button className={secondary} onClick={()=>void q.refetch()}>Tentar novamente</button></div>:<>
     {(tab==="Compras e custos"||tab==="Produção e estoque")&&<ErpCustos key={tab} view={tab}/>}
