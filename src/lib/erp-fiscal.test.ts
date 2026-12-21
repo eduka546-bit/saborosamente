@@ -1,6 +1,10 @@
 import {describe,it,expect} from "vitest";
-import {chaveValida,digits} from "./erp-fiscal";
+import {chaveValida,digits,normalizarDocumento,documentoFormatoValido} from "./erp-fiscal";
 describe("validação local de chave fiscal",()=>{
+  it("preserva letras de CNPJ e chave no novo formato",()=>{
+    expect(documentoFormatoValido(normalizarDocumento("00.000.000/E08G-12"))).toBe(true);
+    expect(chaveValida("42261200000000E08G12550010000001231000012342")).toBe(true);
+  });
   it("valida dígito verificador sem confundir com autorização da SEFAZ",()=>{
     const base="4226121234567800019955001000000123100001234";
     const key=Array.from({length:10},(_,i)=>base+i).find(chaveValida);

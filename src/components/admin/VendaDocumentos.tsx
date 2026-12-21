@@ -3,7 +3,7 @@ import { useQuery,useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { printReceipt } from "@/components/thermal-receipt";
 import { brl } from "@/lib/financeiro-real";
-import { digits } from "@/lib/erp-fiscal";
+import { normalizarDocumento, documentoFormatoValido } from "@/lib/erp-fiscal";
 import { toast } from "sonner";
 
 type Item={nome:string;quantidade:number;preco_unitario:number;observacao?:string|null};
@@ -30,8 +30,8 @@ export function VendaDocumentos({id,onClose}:{id:string;onClose:()=>void}){
  const can=!!v&&v.status==="entregue"&&v.itens.length>0&&Number.isFinite(v.valor_total)&&v.valor_total>=0&&v.itens.every(i=>i.quantidade>0&&Number.isFinite(i.preco_unitario)&&i.preco_unitario>=0);
  async function prepare(){
    if(!can||busy||draft.isError)return;
-   const cpf=digits(doc);
-   if(cpf&&![11,14].includes(cpf.length)){toast.error("Informe CPF ou CNPJ com a quantidade correta de dígitos.");return;}
+   const cpf=normalizarDocumento(doc);
+   if(cpf&&!documentoFormatoValido(cpf)){toast.error("Informe CPF ou CNPJ com a formato correto.");return;}
    setBusy(true);
    try{const {error}=await supabase.rpc("erp_preparar_emissao",{p_pedido:id,p_modelo:modelo,p_destinatario_documento:cpf||null});if(error)throw error;
    await Promise.all([qc.invalidateQueries({queryKey:["erp-rascunho-por-venda",id]}),qc.invalidateQueries({queryKey:["erp-fiscal-rascunhos"]})]);toast.success("Rascunho interno criado. Nenhum documento foi transmitido à SEFAZ.");}
@@ -48,7 +48,7 @@ export function VendaDocumentos({id,onClose}:{id:string;onClose:()=>void}){
    <div className="border rounded-lg p-3 space-y-2"><h3 className="font-semibold">Preparação para emissão fiscal</h3><p className="text-xs text-gray-500">Nenhuma NF é autorizada ou emitida aqui. O rascunho requer revisão tributária e integração com emissor fiscal.</p>
    {draft.isPending?<p className="text-sm">Consultando rascunho…</p>:draft.isError?<p className="text-sm text-red-700">Módulo fiscal indisponível.</p>:draft.data?<div className="text-sm"><b>Rascunho modelo {draft.data.modelo}</b><p className="text-amber-700">Não transmitido à SEFAZ.</p><p className="text-xs text-gray-500">Identificador interno: {String(draft.data.id).slice(0,8)}</p></div>:<>
    <label className="block text-xs font-semibold">Modelo<select className="block w-full rounded-lg border p-2 text-sm" value={modelo} onChange={e=>setModelo(e.target.value)}><option value="65">65 — NFC-e (consumidor)</option><option value="55">55 — NF-e</option></select></label>
-   <label className="block text-xs font-semibold">CPF/CNPJ do destinatário (se informado)<input className="block w-full rounded-lg border p-2 text-sm" inputMode="numeric" maxLength={18} value={doc} onChange={e=>setDoc(e.target.value)}/></label>
+   <label className="block text-xs font-semibold">CPF/CNPJ do destinatário (se informado)<input className="block w-full rounded-lg border p-2 text-sm" maxLength={18} value={doc} onChange={e=>setDoc(e.target.value)}/></label>
    <button type="button" className={secondary} disabled={!can||busy} onClick={()=>void prepare()}>Criar rascunho de {modelo==="65"?"NFC-e":"NF-e"}</button></>}
    </div></div></>}
  </section>;

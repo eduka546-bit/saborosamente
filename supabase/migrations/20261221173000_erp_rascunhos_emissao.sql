@@ -4,7 +4,7 @@ create table public.erp_rascunhos_emissao (
  id uuid primary key default gen_random_uuid(),
  pedido_id uuid not null unique references public.pedidos(id),
  modelo text not null check(modelo in ('55','65')),
- destinatario_documento text check(destinatario_documento is null or destinatario_documento ~ '^([0-9]{11}|[0-9]{14})$'),
+ destinatario_documento text check(destinatario_documento is null or destinatario_documento ~ '^([0-9]{11}|[A-Z0-9]{12}[0-9]{2})$'),
  dados_venda jsonb not null check(jsonb_typeof(dados_venda)='object'),
  itens jsonb not null check(jsonb_typeof(itens)='array' and jsonb_array_length(itens)>0),
  created_at timestamptz not null default now(),
@@ -25,7 +25,7 @@ declare pedido public.pedidos%rowtype; r public.erp_rascunhos_emissao%rowtype; l
 begin
  if not public.has_role(auth.uid(),'admin'::public.app_role) then raise exception 'Acesso não autorizado'; end if;
  if p_modelo not in ('55','65') or p_modelo is null then raise exception 'Modelo inválido'; end if;
- if p_destinatario_documento is not null and p_destinatario_documento !~ '^([0-9]{11}|[0-9]{14})$' then raise exception 'Documento do destinatário inválido'; end if;
+ if p_destinatario_documento is not null and p_destinatario_documento !~ '^([0-9]{11}|[A-Z0-9]{12}[0-9]{2})$' then raise exception 'Documento do destinatário inválido'; end if;
  select * into pedido from public.pedidos where id=p_pedido for update;
  if not found or pedido.status is distinct from 'entregue' then raise exception 'Somente vendas entregues podem preparar emissão'; end if;
  select * into r from public.erp_rascunhos_emissao where pedido_id=p_pedido;
