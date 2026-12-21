@@ -129,3 +129,26 @@ begin
 end $$;
 reset role;
 do $$begin if (select quantidade_atual from public.cozinha_estoque where id='12121212-1212-1212-1212-121212121212')<>10000 then raise exception 'Saldo físico final incorreto';end if;end $$;
+\ir ../migrations/20261221193000_erp_fechamento.sql
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+do $$
+declare f uuid; mov uuid; cv uuid; bloqueado boolean;
+begin
+ f:=public.erp_fechar_mes('2026-01-01','Revisão de teste');
+ if (select (resumo->>'receitas')::numeric from public.erp_fechamentos where id=f)<>100 then raise exception 'Resumo de receitas incorreto';end if;
+ bloqueado:=false;
+ begin insert into public.financeiro_movimentos(descricao,tipo,categoria,natureza,centro,valor,competencia,vencimento,status) values('Teste','Despesa','Outros','Variável','Loja',1,'2026-01-01','2026-01-01','Pendente');exception when others then bloqueado:=true;end;
+ if not bloqueado then raise exception 'Período fechado aceitou lançamento';end if;
+ select movimento_id into mov from public.erp_recebiveis_vendas where parcela=2;
+ update public.financeiro_movimentos set status='Liquidado',liquidacao='2026-02-01',conta_id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' where id=mov;
+ if (select status from public.financeiro_movimentos where id=mov)<>'Liquidado' then raise exception 'Liquidação futura não permitida';end if;
+ select id into cv from public.erp_cmv_vendas where estornado_at is null;
+ bloqueado:=false;
+ begin perform public.erp_estornar_cmv(cv,'Teste de fechamento');exception when others then bloqueado:=true;end;
+ if not bloqueado then raise exception 'CMV fechado aceitou estorno';end if;
+ perform public.erp_reabrir_mes(f,'Correção autorizada');
+ perform public.erp_estornar_cmv(cv,'Correção de CMV após reabertura');
+ if (select aberto_em from public.erp_fechamentos where id=f) is null then raise exception 'Reabertura sem histórico';end if;
+end $$;
+reset role;
