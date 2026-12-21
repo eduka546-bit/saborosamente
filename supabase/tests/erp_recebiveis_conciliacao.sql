@@ -152,3 +152,41 @@ begin
  if (select aberto_em from public.erp_fechamentos where id=f) is null then raise exception 'Reabertura sem histórico';end if;
 end $$;
 reset role;
+alter table public.pedidos add column endereco_cidade text, add column origem text;
+alter table public.pedido_itens add column preco_unitario numeric, add column nome_item text;
+update public.pedidos set endereco_cidade='São Bento do Sul',origem='Site';
+update public.pedido_itens set preco_unitario=20,nome_item='Marmita teste';
+\ir ../migrations/20261221200000_erp_rateios_patrimonio.sql
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+do $$
+declare m uuid; r uuid; a uuid; l uuid[]; bloqueado boolean; rel jsonb; cv uuid;
+begin
+ insert into public.financeiro_movimentos(descricao,tipo,categoria,natureza,centro,valor,competencia,vencimento,status) values('Energia teste','Despesa','Energia elétrica','Fixa','Cozinha',100.01,'2026-01-06','2026-01-10','Pendente') returning id into m;
+ select array_agg(id order by id) into l from public.erp_custos_lotes;
+ r:=public.erp_ratear_despesa(m,l,'Rateio de 15 unidades');
+ if (select sum(valor) from public.erp_rateio_itens where rateio_id=r)<>100.01 then raise exception 'Rateio perdeu centavos';end if;
+ bloqueado:=false;
+ begin update public.financeiro_movimentos set valor=99 where id=m;exception when others then bloqueado:=true;end;
+ if not bloqueado then raise exception 'Despesa rateada foi alterada';end if;
+ bloqueado:=false;
+ begin perform public.erp_ratear_despesa(m,l,'Duplicidade');exception when others then bloqueado:=true;end;
+ if not bloqueado then raise exception 'Rateio duplicado permitido';end if;
+ perform public.erp_estornar_rateio(r,'Revisão');
+ perform public.erp_ratear_despesa(m,l,'Novo rateio');
+ a:=public.erp_cadastrar_ativo('Freezer','FZ-1','Refrigeração','Loja','2026-01-01','2026-01-01',1000,100,60,null,'Aquisição anterior');
+ perform public.erp_manutencao_ativo(a,'2026-01-05','Revisão preventiva','2026-06-01',null);
+ perform public.erp_baixar_ativo(a,'2026-02-01','Substituição');
+ if (select baixa_em from public.erp_ativos where id=a) is null then raise exception 'Baixa não registrada';end if;
+ select id into cv from public.erp_custos_lotes where lote_id='cccccccc-cccc-cccc-cccc-cccccccccccc';
+ perform public.erp_vincular_cmv('cdcdcdcd-cdcd-cdcd-cdcd-cdcdcdcdcdcd',cv,3,'Lote confirmado para relatório');
+ rel:=public.erp_relatorio_rentabilidade('2026-01-01');
+ if (rel->>'pedidos')::int<>2 or (rel->'produtos'->0->>'bruto')::numeric<>60 or (rel->'produtos'->0->>'cmv')::numeric<>21 or (rel->'produtos'->0->>'cobertas')::int<>3 then raise exception 'Relatório inconsistente: %',rel;end if;
+end $$;
+select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
+do $$declare bloqueado boolean:=false;begin
+ if exists(select 1 from public.erp_ativos) or exists(select 1 from public.erp_rateios) then raise exception 'RLS de patrimônio/rateio violada';end if;
+ begin perform public.erp_relatorio_rentabilidade('2026-01-01');exception when others then bloqueado:=true;end;
+ if not bloqueado then raise exception 'Não admin consultou relatório';end if;
+end $$;
+reset role;
