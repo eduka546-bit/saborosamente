@@ -8,6 +8,8 @@ import { toast } from "sonner";
 import { ErpFiscal } from "@/components/admin/ErpFiscal";
 import { ErpRecorrencias } from "@/components/admin/ErpRecorrencias";
 import { ErpCadastroFiscal } from "@/components/admin/ErpCadastroFiscal";
+import { ErpRecebiveis } from "@/components/admin/ErpRecebiveis";
+import { ErpConciliacao } from "@/components/admin/ErpConciliacao";
 
 export const Route = createFileRoute("/admin/financeiro/")({component: Financeiro,ssr:false});
 
@@ -16,7 +18,7 @@ const primary="rounded-lg bg-[#086e45] px-4 py-2 text-sm font-semibold text-whit
 const secondary="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium";
 const panel="rounded-xl border border-gray-200 bg-white p-4 md:p-5";
 const categories=["Vendas","Ingredientes e insumos","Embalagens","Aluguel","Energia elétrica","Água","Gás","Funcionários","Encargos e benefícios","Marketing","Contabilidade","Internet e telefone","Sistemas e assinaturas","Manutenção","Limpeza e higiene","Entrega e combustível","Taxas de pagamento","Impostos","Pró-labore","Equipamentos","Ajustes identificados","Outros"];
-const tabs=["Visão geral","Lançamentos","Contas","Taxas","Fornecedores","Fiscal","Recorrências","Config. fiscal"] as const;
+const tabs=["Visão geral","Lançamentos","Recebíveis","Contas","Conciliação","Taxas","Fornecedores","Fiscal","Recorrências","Config. fiscal"] as const;
 type Tab=typeof tabs[number];
 type Draft=Omit<Movimento,"id"|"valor"> & {valor:string};
 const blank=():Draft=>({descricao:"",tipo:"Despesa",categoria:"Ingredientes e insumos",natureza:"Variável",centro:"Cozinha",valor:"",competencia:hoje(),vencimento:hoje(),liquidacao:null,status:"Pendente",conta_id:null,destino_id:null,documento:null,observacao:null});
@@ -46,8 +48,8 @@ function Financeiro(){
   const [sim,setSim]=useState("100");
   const [rateId,setRateId]=useState("");
   const q=useQuery({queryKey:["financeiro-real"],queryFn:async()=>{
-    const [contas,movs,taxas]=await Promise.all([all<Conta>("financeiro_contas"),all<Movimento>("financeiro_movimentos"),all<Taxa>("financeiro_taxas")]);
-    return {contas,movs,taxas};
+    const [contas,movs,taxas,vinculados]=await Promise.all([all<Conta>("financeiro_contas"),all<Movimento>("financeiro_movimentos"),all<Taxa>("financeiro_taxas"),all<{movimento_id:string;taxa_movimento_id:string|null}>("erp_recebiveis_vendas","movimento_id,taxa_movimento_id")]);
+    return {contas,movs,taxas,vinculados};
   },refetchOnWindowFocus:true});
   const sales=useQuery({queryKey:["financeiro-real-vendas",month],queryFn:async()=>{
     const start=new Date(month+"-01T00:00:00-03:00");
@@ -61,7 +63,7 @@ function Financeiro(){
       if((data??[]).length<500)return {total:total/100,count};
     }
   },enabled:!!month});
-  const {contas=[],movs=[],taxas=[]}=q.data??{};
+  const {contas=[],movs=[],taxas=[],vinculados=[]}=q.data??{};
   const totals=resumo(movs,month+"-01",month+"-31",hoje());
   const balances=contas.map(c=>({...c,saldo:saldoConta(c,movs)}));
   const pending=movs.filter(m=>m.status==="Pendente").sort((a,b)=>a.vencimento.localeCompare(b.vencimento));
@@ -69,7 +71,7 @@ function Financeiro(){
   const selectedRate=taxas.find(t=>t.id===rateId && t.ativo);
   const set=(key:keyof Draft,value:Draft[keyof Draft])=>setDraft(d=>d?{...d,[key]:value}:d);
   const start=()=>{setEditId(null);setDraft(blank());setTab("Lançamentos");};
-  const edit=(m:Movimento)=>{setEditId(m.id);setDraft({descricao:m.descricao,tipo:m.tipo,categoria:m.categoria,natureza:m.natureza,centro:m.centro,valor:String(m.valor),competencia:m.competencia,vencimento:m.vencimento,liquidacao:m.liquidacao,status:m.status,conta_id:m.conta_id,destino_id:m.destino_id,documento:m.documento,observacao:m.observacao});setTab("Lançamentos");};
+  const edit=(m:Movimento)=>{if(vinculados.some(v=>v.movimento_id===m.id||v.taxa_movimento_id===m.id)){setTab("Recebíveis");toast.info("Gerencie este lançamento pela aba Recebíveis.");return;}setEditId(m.id);setDraft({descricao:m.descricao,tipo:m.tipo,categoria:m.categoria,natureza:m.natureza,centro:m.centro,valor:String(m.valor),competencia:m.competencia,vencimento:m.vencimento,liquidacao:m.liquidacao,status:m.status,conta_id:m.conta_id,destino_id:m.destino_id,documento:m.documento,observacao:m.observacao});setTab("Lançamentos");};
   async function save(action:()=>Promise<void>){
     if(busy)return;setBusy(true);
     try{await action();await qc.invalidateQueries({queryKey:["financeiro-real"]});toast.success("Informação salva.");}
@@ -92,6 +94,8 @@ function Financeiro(){
     <nav className="flex gap-2 overflow-x-auto border-b">{tabs.map(t=><button key={t} onClick={()=>setTab(t)} className={"whitespace-nowrap border-b-2 px-3 py-3 text-sm font-semibold "+(tab===t?"border-[#086e45] text-[#086e45]":"border-transparent text-gray-500")}>{t}</button>)}</nav>
     {(tab==="Visão geral"||tab==="Lançamentos")&&<div className="flex items-center gap-3"><label htmlFor="fin-month" className="text-sm font-medium">Competência / período</label><input id="fin-month" type="month" value={month} onChange={e=>{if(e.target.value)setMonth(e.target.value)}} className={field+" max-w-44"}/></div>}
     {tab==="Config. fiscal"?<ErpCadastroFiscal/>:tab==="Recorrências"?<ErpRecorrencias/>:(tab==="Fiscal"||tab==="Fornecedores")?<ErpFiscal view={tab}/>:q.isPending?<p className={panel}>Carregando financeiro…</p>:q.isError?<div role="alert" className={panel+" text-red-700"}><p>Não foi possível carregar os dados financeiros. Confira a permissão e a migração.</p><button className={secondary} onClick={()=>void q.refetch()}>Tentar novamente</button></div>:<>
+    {tab==="Recebíveis"&&<ErpRecebiveis contas={contas} movs={movs}/>}
+    {tab==="Conciliação"&&<ErpConciliacao contas={contas} movs={movs}/>}
     {tab==="Visão geral"&&<>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <Metric label="Saldo registrado nas contas" value={contas.length?brl(balances.reduce((s,c)=>s+c.saldo,0)):"Não cadastrado"} detail="Saldo inicial + movimentos liquidados"/>

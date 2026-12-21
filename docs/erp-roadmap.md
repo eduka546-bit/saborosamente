@@ -35,3 +35,10 @@ A operação existente é a fonte dos dados de pedidos, clientes, fichas técnic
 - Fonte: https://www.sef.sc.gov.br/orientacoes/nff-nota-fiscal-facil-mei-microempreendedor-individual
 - Referência de teto: https://www.gov.br/memp/pt-br/teto-do-mei
 - CNPJ alfanumérico e chave: https://www.gov.br/receitafederal/pt-br/acesso-a-informacao/acoes-e-programas/programas-e-atividades/cnpj-alfanumerico
+
+## Recebíveis e conciliação
+- Geração explícita de parcelas pendentes por pedido entregue, valor total preservado, uma geração por pedido. Conferir lançamentos manuais anteriores antes de gerar.
+- Baixa de parcela por data e conta confirmadas, taxa efetivamente retida registrada separadamente. Extrato não cria movimentos.
+- Importação individual OFX ou CSV padronizado com ID estável; confirmação de conta pelo operador. Os registros repetidos com mesmos dados são ignorados; divergência de ID rejeita o lote.
+- Conciliação exata por conta, data e soma líquida, incluindo repasse agrupado; desfazer com motivo preserva histórico. Movimentos conciliados têm dados contábeis bloqueados até revisão.
+- Ainda pendente: captura automática de APIs adquirentes/Open Finance, conciliação parcial de repasses, reversão/estorno de recebível já liquidado, vínculo de capturas históricas manuais, detecção de pedidos cancelados após pagamento e geração coletiva de recebíveis com revisão. Nenhum destes fluxos é presumido como concluído.
