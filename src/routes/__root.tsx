@@ -1,4 +1,4 @@
-import { isBlackFridayActive, useBlackFridayActive, blackFridayPrice } from "@/lib/black-friday";
+import { isBlackFridayActive, isStockClearanceActive, useBlackFridayActive, blackFridayPrice } from "@/lib/black-friday";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   Outlet,
@@ -173,7 +173,8 @@ function RootComponent() {
   useEffect(() => {
     const publicPath = !/^\/(admin|cozinha|acesso)(?:[/-]|$)/.test(pathname);
     document.documentElement.classList.toggle("black-friday-preview", publicPath && bfActive);
-    return () => document.documentElement.classList.remove("black-friday-preview");
+    document.documentElement.classList.toggle("stock-clearance-preview", publicPath && bfActive && isStockClearanceActive());
+    return () => document.documentElement.classList.remove("black-friday-preview", "stock-clearance-preview");
   }, [pathname, bfActive]);
 
   // Sincronizar admin/login path após mount para evitar hydration mismatch

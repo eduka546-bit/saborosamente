@@ -746,3 +746,87 @@ html.black-friday-preview,.black-friday-preview body {background:#282e2a;}
 .black-friday-preview .bf-combo-summary [class*="text-[#086e45]"],.black-friday-preview .bf-combo-summary .text-green-700 {color:#b3db69!important;}
 .black-friday-preview .bf-combo-summary :is(.border-t,.border-b) {border-color:#49534b!important;}
 .black-friday-preview .bf-combo-summary button:disabled {background:#424a44!important;color:#c8d0c8!important;}
+
+
+/* Queima de Estoque: paleta rubi exclusiva da campanha de 21–22/12.
+   A classe adicional é removida automaticamente com o término da oferta. */
+html.black-friday-preview.stock-clearance-preview {
+  --clearance-canvas: linear-gradient(150deg,#951f2e 0%,#861b24 48%,#701623 100%);
+  --clearance-panel: #861b24;
+  --clearance-deep: #65121d;
+  --clearance-gold: #f5cf7b;
+  --clearance-cream: #fffaf2;
+  background: var(--clearance-canvas);
+}
+.black-friday-preview.stock-clearance-preview body,
+.black-friday-preview.stock-clearance-preview .flex.min-h-screen.flex-col.bg-gradient-to-b {
+  background: var(--clearance-canvas)!important;
+}
+.black-friday-preview.stock-clearance-preview header.relative > div:first-child {
+  background: var(--clearance-deep)!important;
+}
+.black-friday-preview.stock-clearance-preview main section > div[class*="max-w-7xl"] > :is(.mb-4,.mb-5,.mb-6,.text-center) :is(h1,h2) span,
+.black-friday-preview.stock-clearance-preview main section > div[class*="max-w-7xl"] > .mb-4 > p,
+.black-friday-preview.stock-clearance-preview main section:has(> div > .bf-preview-banner) > div > .mb-4 h2 span,
+.black-friday-preview.stock-clearance-preview main section:has(> div > .grid.items-start.lg\:grid-cols-3) > div > .mb-4 > p,
+.black-friday-preview.stock-clearance-preview #produtos-grid > .py-10 > button {
+  color: var(--clearance-gold)!important;
+}
+.black-friday-preview.stock-clearance-preview #produtos-grid > .mb-6 > .min-w-0 > .mt-3 > p,
+.black-friday-preview.stock-clearance-preview #produtos-grid > .space-y-8 > div > p,
+.black-friday-preview.stock-clearance-preview #produtos-grid > .py-10 > p {
+  color:#ffeadc!important;
+}
+.black-friday-preview.stock-clearance-preview .bf-preview-banner {
+  background:radial-gradient(ellipse at 10% 0%,#a92b3b,transparent 70%),#671320;
+  border-color:#ca8c59;
+  box-shadow:0 16px 45px #450c192e;
+}
+.black-friday-preview.stock-clearance-preview .bf-preview-kicker,
+.black-friday-preview.stock-clearance-preview .bf-preview-copy h2 strong {
+  color:var(--clearance-gold);
+}
+.black-friday-preview.stock-clearance-preview .bf-preview-copy p,
+.black-friday-preview.stock-clearance-preview .bf-preview-prices p {color:#fff1e2;}
+.black-friday-preview.stock-clearance-preview .bf-preview-action {
+  background:#eabf59;
+  color:#45131a;
+}
+.black-friday-preview.stock-clearance-preview .bf-preview-action:hover {background:#f5cf7b;}
+.black-friday-preview.stock-clearance-preview .bf-preview-prices div {
+  background:var(--clearance-cream);
+  border-color:#e7c9a7;
+  color:#5d2731;
+}
+.black-friday-preview.stock-clearance-preview .bf-preview-prices strong {color:#861b24;}
+.black-friday-preview.stock-clearance-preview .bf-preview-prices small {color:#76545a;}
+.black-friday-preview.stock-clearance-preview [role="dialog"].bf-campaign-popup {
+  background:radial-gradient(ellipse at 50% 0%,#a52c3a,transparent 70%),#701623!important;
+  color:#fffaf2!important;
+  box-shadow:0 20px 70px #35081265;
+}
+.black-friday-preview.stock-clearance-preview [role="dialog"].bf-combo-dialog {
+  background:var(--clearance-panel)!important;
+}
+.black-friday-preview.stock-clearance-preview .bf-combo-dialog > .bf-combo-header {
+  background:linear-gradient(105deg,#65121d,#861b24)!important;
+}
+.black-friday-preview.stock-clearance-preview .bf-combo-dialog > .bf-combo-header > div:first-child {
+  background:transparent!important;
+}
+.black-friday-preview.stock-clearance-preview .bf-combo-catalog,
+.black-friday-preview.stock-clearance-preview .bf-combo-controls,
+.black-friday-preview.stock-clearance-preview .bf-combo-products,
+.black-friday-preview.stock-clearance-preview .bf-combo-summary {
+  background:var(--clearance-panel)!important;
+  border-color:#ae5962!important;
+}
+.black-friday-preview.stock-clearance-preview .bf-combo-summary [class*="text-[#086e45]"],
+.black-friday-preview.stock-clearance-preview .bf-combo-summary .text-green-700 {color:var(--clearance-gold)!important;}
+.black-friday-preview.stock-clearance-preview .bf-combo-summary :is(.border-t,.border-b) {border-color:#ae5962!important;}
+.black-friday-preview.stock-clearance-preview .bf-combo-summary > button:not(:disabled) {
+  background:#eabf59!important;
+  color:#45131a!important;
+}
+.black-friday-preview.stock-clearance-preview .bf-combo-summary > button:not(:disabled):hover {background:#f5cf7b!important;}
+.black-friday-preview.stock-clearance-preview .bf-combo-summary button:disabled {background:#6d3440!important;color:#f1d0d3!important;}

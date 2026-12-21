@@ -797,24 +797,24 @@ function Index() {
           Não sobrepõe o pop-up de boas-vindas: somente um pode aparecer. */}
       {!bfActive ? (settings?.sorteio_ativo ? <MonthlyRafflePopup regulamentoUrl={settings.sorteio_regulamento_url} /> : settings?.popup_boas_vindas?.ativo ? <WelcomePopup config={settings.popup_boas_vindas as any} /> : null) : <Dialog open={bfPopupOpen} onOpenChange={(open) => { if (!open) dismissBfPopup(); }}>
         <DialogContent className="bf-campaign-popup max-h-[90dvh] w-[calc(100%-24px)] max-w-lg overflow-y-auto rounded-3xl border-0 p-5 sm:p-7">
-          <DialogDescription className="text-center text-sm font-medium !text-[#e0ebdf]">
+          <DialogDescription className="text-center text-sm font-medium !text-[#fff1e2]">
             Só hoje e amanhã! Garanta suas marmitas para as férias.
           </DialogDescription>
           <DialogTitle className="text-center !text-white">
             <span className="block text-xl font-bold tracking-wider">ÚLTIMA CHANCE DO ANO</span>
-            <span className="block text-4xl font-extrabold !text-[#a5cf53] sm:text-5xl">QUEIMA DE ESTOQUE</span>
+            <span className="block text-4xl font-extrabold !text-[#f5cf7b] sm:text-5xl">QUEIMA DE ESTOQUE</span>
             <span className="block text-lg">SaborosaMente</span>
           </DialogTitle>
-          <p className="text-center text-sm font-bold !text-[#eac66d]">21 e 22 de dezembro</p>
+          <p className="text-center text-sm font-bold !text-[#f5cf7b]">21 e 22 de dezembro</p>
           <div className="bf-preview-prices">
             {[["Pequena · 200g","14,00"],["Média · 300g","17,00"],["Grande · 400g","20,00"],["Sopas","16,00"]].map(([label,price]) => (
               <div key={label}><span>{label}</span><strong>R$ {price}</strong><small>por unidade</small></div>
             ))}
           </div>
           <p className="text-center font-bold !text-white">Monte seu combo a partir de 5 unidades!</p>
-          <p className="text-center text-sm !text-[#e0ebdf]">Misture sabores e tamanhos, sem limite de quantidade.</p>
-          <button type="button" className="rounded-xl bg-[#a5cf53] px-4 py-3 font-bold text-[#101210]" onClick={() => { dismissBfPopup(); setBfComboOpen(true); }}>APROVEITAR QUEIMA DE ESTOQUE</button>
-          <p className="text-center text-xs !text-[#e0ebdf]">Oferta não cumulativa. Sujeita à disponibilidade de estoque.</p>
+          <p className="text-center text-sm !text-[#fff1e2]">Misture sabores e tamanhos, sem limite de quantidade.</p>
+          <button type="button" className="rounded-xl bg-[#eabf59] px-4 py-3 font-bold text-[#45131a]" onClick={() => { dismissBfPopup(); setBfComboOpen(true); }}>APROVEITAR QUEIMA DE ESTOQUE</button>
+          <p className="text-center text-xs !text-[#fff1e2]">Oferta não cumulativa. Sujeita à disponibilidade de estoque.</p>
         </DialogContent>
       </Dialog>}
       {bfActive && <ComboBuilderModal blackFriday isOpen={bfComboOpen} onClose={()=>setBfComboOpen(false)} combo={{id:"queima-estoque-2026",nome:"Combo Queima de Estoque"}} products={products.filter((p:any)=>["marmita","sopa"].includes(p.tipo_produto)).map((p:any)=>({...p,categoria:p.categorias?.nome||"Marmita",imagem:p.imagem_url}))} bestSellerIds={bestSellerIds} bestSellerRank={bestSellerRank} />}
