@@ -1,3 +1,4 @@
+import { GerencialLoja } from "@/components/GerencialLoja";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   BarChart3,
@@ -157,6 +158,7 @@ function AdminRelatoriosKpiPage() {
 
   return (
     <div className="p-4 md:p-6 max-w-[1600px] mx-auto min-h-screen">
+      <details className="mb-5"><summary className="cursor-pointer text-emerald-800 font-semibold">Histórico gerencial e comparativo anual</summary><GerencialLoja /></details>
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-[#5850ec]">KPI e Indicadores</h1>
         <p className="text-gray-500 text-sm mt-1">
