@@ -5,6 +5,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { AdminHeader } from "@/components/admin-header";
 import { brl, hoje, resumo, saldoConta, taxaSimulada, type Conta, type Movimento, type Taxa } from "@/lib/financeiro-real";
 import { toast } from "sonner";
+import { ErpFiscal } from "@/components/admin/ErpFiscal";
+import { ErpRecorrencias } from "@/components/admin/ErpRecorrencias";
 
 export const Route = createFileRoute("/admin/financeiro/")({component: Financeiro,ssr:false});
 
@@ -13,7 +15,7 @@ const primary="rounded-lg bg-[#086e45] px-4 py-2 text-sm font-semibold text-whit
 const secondary="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium";
 const panel="rounded-xl border border-gray-200 bg-white p-4 md:p-5";
 const categories=["Vendas","Ingredientes e insumos","Embalagens","Aluguel","Energia elétrica","Água","Gás","Funcionários","Encargos e benefícios","Marketing","Contabilidade","Internet e telefone","Sistemas e assinaturas","Manutenção","Limpeza e higiene","Entrega e combustível","Taxas de pagamento","Impostos","Pró-labore","Equipamentos","Ajustes identificados","Outros"];
-const tabs=["Visão geral","Lançamentos","Contas","Taxas"] as const;
+const tabs=["Visão geral","Lançamentos","Contas","Taxas","Fornecedores","Fiscal","Recorrências"] as const;
 type Tab=typeof tabs[number];
 type Draft=Omit<Movimento,"id"|"valor"> & {valor:string};
 const blank=():Draft=>({descricao:"",tipo:"Despesa",categoria:"Ingredientes e insumos",natureza:"Variável",centro:"Cozinha",valor:"",competencia:hoje(),vencimento:hoje(),liquidacao:null,status:"Pendente",conta_id:null,destino_id:null,documento:null,observacao:null});
@@ -88,7 +90,7 @@ function Financeiro(){
     <header className="flex flex-wrap items-center justify-between gap-4"><div><h1 className="text-2xl font-bold text-[#075636]">Financeiro</h1><p className="text-sm text-gray-500">Controle de caixa, despesas e recebimentos da SaborosaMente.</p></div><div className="flex flex-wrap gap-2"><Link to="/admin/custos" className={secondary}>Custos e simulações</Link><Link to="/admin/financeiro/transacoes" className={secondary}>Pedidos</Link><button className={primary} onClick={start}>+ Novo lançamento</button></div></header>
     <nav className="flex gap-2 overflow-x-auto border-b">{tabs.map(t=><button key={t} onClick={()=>setTab(t)} className={"whitespace-nowrap border-b-2 px-3 py-3 text-sm font-semibold "+(tab===t?"border-[#086e45] text-[#086e45]":"border-transparent text-gray-500")}>{t}</button>)}</nav>
     {(tab==="Visão geral"||tab==="Lançamentos")&&<div className="flex items-center gap-3"><label htmlFor="fin-month" className="text-sm font-medium">Competência / período</label><input id="fin-month" type="month" value={month} onChange={e=>{if(e.target.value)setMonth(e.target.value)}} className={field+" max-w-44"}/></div>}
-    {q.isPending?<p className={panel}>Carregando financeiro…</p>:q.isError?<div role="alert" className={panel+" text-red-700"}><p>Não foi possível carregar os dados financeiros. Confira a permissão e a migração.</p><button className={secondary} onClick={()=>void q.refetch()}>Tentar novamente</button></div>:<>
+    {tab==="Recorrências"?<ErpRecorrencias/>:(tab==="Fiscal"||tab==="Fornecedores")?<ErpFiscal view={tab}/>:q.isPending?<p className={panel}>Carregando financeiro…</p>:q.isError?<div role="alert" className={panel+" text-red-700"}><p>Não foi possível carregar os dados financeiros. Confira a permissão e a migração.</p><button className={secondary} onClick={()=>void q.refetch()}>Tentar novamente</button></div>:<>
     {tab==="Visão geral"&&<>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <Metric label="Saldo registrado nas contas" value={contas.length?brl(balances.reduce((s,c)=>s+c.saldo,0)):"Não cadastrado"} detail="Saldo inicial + movimentos liquidados"/>

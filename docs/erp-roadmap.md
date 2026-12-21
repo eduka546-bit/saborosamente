@@ -1,0 +1,24 @@
+# ERP SaborosaMente — mapa de implementação
+
+A operação existente é a fonte dos dados de pedidos, clientes, fichas técnicas, estoque, produção, fornecedores e compras. Novos módulos devem integrar essas bases, e não criar cadastros paralelos.
+
+## Entregas na branch
+- Financeiro: contas, saldo inicial, pagamentos/recebimentos, transferências, classificação por centro/natureza, taxas, competência, exportação, histórico de alterações.
+- Fornecedores: cadastro compartilhado com a cozinha e consulta às compras existentes.
+- Fiscal de entrada/saída: registro manual ou importação XML individual de NF-e/NFC-e, conferência de chave/dados/itens, original disponível sob demanda, vínculo a fornecedor e compra existente, lançamento de conta a pagar individual e idempotente (valor integral da nota; parcelamentos e abatimentos ainda não tratados).
+- Recorrências: modelos mensais e geração explícita de movimentos pendentes, mês a mês, sem dupla geração por modelo/mês. Valores são previsões até confirmação.
+- Ainda não há integração SEFAZ, validação de assinatura, emissão de documento, baixa de estoque por XML, importação de extrato ou DRE completa.
+
+## Sequência de desenvolvimento
+1. Compras: cotação, pedido, recebimento parcial, conferência de NFs, devoluções, fornecedores com cadastro fiscal e condições, unidades e embalagens; vínculo item fiscal → insumo e conversão validada. Recebimento físico separado do fiscal e financeiro; custo histórico e lote/validade.
+2. Financeiro: planos de contas editáveis, rateio por centro, parcelamentos, contas de cartão, anexos, orçamento, importação OFX/CSV, conciliação, recebíveis por canal, split, estornos, comissões e taxas efetivas. Não trazer vendas antigas como caixa liquidado sem evidência.
+3. DRE e gestão: CMV por consumo/estoque, custo de produção histórico, perdas, inventário, depreciação, empréstimos e capital, tributos por competência, pró-labore/distribuição, fluxo projetado, análise de lucro por produto/canal, fechamento e bloqueio de período, exportação contábil.
+4. Fiscal: escolher fornecedor emissor credenciado para PAF-NFC-e em SC ou processo formal de credenciamento; confirmar CNPJ/IE, regime e classificação fiscal de produtos com contador. Implementar homologação, emissão modelo 55/65 conforme operação, eventos de cancelamento, inutilização, rejeições, contingência, DANFE, XML e consulta de autorização. Certificados, CSC e segredos de API exclusivamente no backend/cofre; nunca colocar em código ou chat. Não confundir importação de XML com autorização ou emissão.
+5. Operação: planejamento de produção, insumos, lotes, validade, desperdício, movimentações, tarefas, expedição, entregas, custos logísticos, compras e histórico de fornecedores. Integração PDV/site/P10 e futuras unidades/AMO.
+6. Pessoas/controle: permissões por módulo e unidade, auditoria, aprovações, folha importada do contador, indicadores de equipe, manutenção preventiva e documentos.
+7. Testes de integração: negócio, segurança e RLS em ambiente separado; comparação com relatórios atuais; migração de dados com relatório de divergências. Não lançar dados ou emitir documentos de produção sem validação.
+
+## Fontes oficiais para próxima etapa fiscal
+- SEF SC: https://www.sef.sc.gov.br/saiba-mais/nfc-e-nota-fiscal-de-consumidor-eletronica
+- Credenciamento PAF: https://www.sef.sc.gov.br/servicos/solicitar-credenciamento-como-desenvolvedor-do-paf-nfce
+- Portal NF-e: https://www.nfe.fazenda.gov.br/portal/
