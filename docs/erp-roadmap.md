@@ -59,3 +59,4 @@ A operação existente é a fonte dos dados de pedidos, clientes, fichas técnic
 ## Fechamento gerencial
 - Mês anterior completo: confirmação explícita, retrato imutável de receitas, despesas, caixa e CMV confirmado; bloqueio de novos lançamentos e alterações monetárias da competência/caixa e do CMV. Reabertura mediante motivo, com histórico.
 - Liquidação simples em mês futuro pode ocorrer mantendo a competência fechada (taxa nova ou outra alteração com competência fechada exige reabertura e revisão). Fechamento não bloqueia pedidos/cozinha, não substitui balanço ou obrigação fiscal, nem certifica completude dos lançamentos. Mudanças externas de situação do pedido podem alterar consultas correntes, mas o retrato permanece preservado.
+- Projeção de caixa consolidada em 30/60/90/180/365 dias com vencimentos registrados, atrasados no mês atual, saldos iniciais futuros excluídos, valores sem conta identificada destacados, sem antecipar vendas ou despesas não lançadas.

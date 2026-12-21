@@ -1,3 +1,4 @@
+import { ErpProjecao } from "@/components/admin/ErpProjecao";
 import { ErpFechamento } from "@/components/admin/ErpFechamento";
 import { ErpEstoqueCmv } from "@/components/admin/ErpEstoqueCmv";
 import { ErpCustos } from "@/components/admin/ErpCustos";
@@ -21,7 +22,7 @@ const primary="rounded-lg bg-[#086e45] px-4 py-2 text-sm font-semibold text-whit
 const secondary="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium";
 const panel="rounded-xl border border-gray-200 bg-white p-4 md:p-5";
 const categories=["Vendas","Ingredientes e insumos","Embalagens","Aluguel","Energia elétrica","Água","Gás","Funcionários","Encargos e benefícios","Marketing","Contabilidade","Internet e telefone","Sistemas e assinaturas","Manutenção","Limpeza e higiene","Entrega e combustível","Taxas de pagamento","Impostos","Pró-labore","Equipamentos","Ajustes identificados","Outros"];
-const tabs=["Visão geral","Lançamentos","Recebíveis","Contas","Conciliação","Taxas","Fornecedores","Fiscal","Compras e custos","Produção e estoque","Entradas de estoque","CMV e DRE","Fechamento","Recorrências","Config. fiscal"] as const;
+const tabs=["Visão geral","Lançamentos","Recebíveis","Contas","Conciliação","Taxas","Fornecedores","Fiscal","Compras e custos","Produção e estoque","Entradas de estoque","CMV e DRE","Fechamento","Projeção","Recorrências","Config. fiscal"] as const;
 type Tab=typeof tabs[number];
 type Draft=Omit<Movimento,"id"|"valor"> & {valor:string};
 const blank=():Draft=>({descricao:"",tipo:"Despesa",categoria:"Ingredientes e insumos",natureza:"Variável",centro:"Cozinha",valor:"",competencia:hoje(),vencimento:hoje(),liquidacao:null,status:"Pendente",conta_id:null,destino_id:null,documento:null,observacao:null});
@@ -100,6 +101,7 @@ function Financeiro(){
     {(tab==="Compras e custos"||tab==="Produção e estoque")&&<ErpCustos key={tab} view={tab}/>}
     {(tab==="Entradas de estoque"||tab==="CMV e DRE")&&<ErpEstoqueCmv key={tab} view={tab} movs={movs}/>}
     {tab==="Fechamento"&&<ErpFechamento/>}
+    {tab==="Projeção"&&<ErpProjecao contas={contas} movs={movs}/>}
     {tab==="Recebíveis"&&<ErpRecebiveis contas={contas} movs={movs}/>}
     {tab==="Conciliação"&&<ErpConciliacao contas={contas} movs={movs}/>}
     {tab==="Visão geral"&&<>

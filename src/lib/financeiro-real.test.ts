@@ -11,3 +11,12 @@ describe("financeiro real",()=>{
  });
  it("calcula taxa percentual mais tarifa fixa",()=>expect(taxaSimulada(100,{percentual:2.5,tarifa_fixa:0.3} as Taxa)).toEqual({custo:2.8,liquido:97.2}));
 });
+import { projetarCaixa } from "./erp-projecao";
+describe("projeção de caixa",()=>{
+ it("agrega vencimentos atrasados, exclui cancelados e não duplica transferências",()=>{
+  const rows:Movimento[]=[base,{...base,id:"p1",tipo:"Despesa",valor:30,status:"Pendente",liquidacao:null,vencimento:"2026-12-10",conta_id:null},{...base,id:"p2",valor:25,status:"Pendente",liquidacao:null,vencimento:"2027-01-02"},{...base,id:"p3",tipo:"Transferência",valor:20,status:"Pendente",liquidacao:null,destino_id:"b"},{...base,id:"p4",status:"Cancelado",liquidacao:null}];
+  const p=projetarCaixa([conta,{...conta,id:"b",saldo_inicial:0},{...conta,id:"f",saldo_inicial:500,data_saldo:"2027-01-01"}],rows,"2026-12-21",30);
+  expect(p).toMatchObject({saldo:150,final:145,vencidoPagar:30,contasFuturas:1});
+  expect(p.rows).toEqual([{mes:"2026-12",receber:0,pagar:30,naoAlocado:30,saldo:120},{mes:"2027-01",receber:25,pagar:0,naoAlocado:0,saldo:145}]);
+ });
+});
