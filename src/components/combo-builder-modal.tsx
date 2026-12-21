@@ -313,7 +313,7 @@ export function ComboBuilderModal({ isOpen, onClose, combo, products, bestSeller
   }
 
   function handleAddToCart() {
-    if (blackFriday && (!isBlackFridayActive() || projectedEligible < 5)) { toast.error("Black Friday: mínimo de 5 unidades durante a campanha."); return; }
+    if (blackFriday && (!isBlackFridayActive() || projectedEligible < 5)) { toast.error("Queima de Estoque: mínimo de 5 unidades durante a campanha."); return; }
     if (items.length === 0) {
       toast.error("Adicione pelo menos 1 item ao combo.");
       return;
@@ -349,11 +349,11 @@ export function ComboBuilderModal({ isOpen, onClose, combo, products, bestSeller
             <div className="min-w-0 basis-[37%] shrink-0 sm:basis-[35%] lg:basis-[34%]">
               <h2 className="text-[15px] font-bold leading-tight sm:text-xl">{combo.nome}</h2>
               <p className="mt-1 text-[10px] leading-snug text-white/85 sm:text-sm lg:text-base">
-                {bfActive ? "Preços especiais de Black Friday!" : "Escolha suas marmitas — quanto mais, maior o desconto!"}
+                {bfActive ? "Preços especiais de Queima de Estoque!" : "Escolha suas marmitas — quanto mais, maior o desconto!"}
               </p>
             </div>
 
-            {bfActive ? <div className="flex-1 text-center font-bold">{projectedEligible < 5 ? `Faltam ${5-projectedEligible} unidades para a Black Friday` : "Oferta liberada!"}<p className="text-xs">200g R$14 · 300g R$17 · 400g R$20 · Sopas R$16</p></div> : <div className="min-w-0 flex-1 self-stretch border-l border-white/40 pl-1.5 pt-8 sm:pl-3 md:pr-10 md:pt-0 lg:pl-5 lg:pr-12">
+            {bfActive ? <div className="flex-1 text-center font-bold">{projectedEligible < 5 ? `Faltam ${5-projectedEligible} unidades para a Queima de Estoque` : "Oferta liberada!"}<p className="text-xs">200g R$14 · 300g R$17 · 400g R$20 · Sopas R$16</p></div> : <div className="min-w-0 flex-1 self-stretch border-l border-white/40 pl-1.5 pt-8 sm:pl-3 md:pr-10 md:pt-0 lg:pl-5 lg:pr-12">
               <div className="mx-auto grid w-full max-w-[560px] grid-cols-3 gap-1 sm:gap-2">
                 {[...COMBO_RULES].sort((a, b) => a.min - b.min).map((rule) => {
                   const active = totalQty >= rule.min;

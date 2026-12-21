@@ -1114,7 +1114,7 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
           {!personalizada&&p&&p.tipo_produto!=="combo"&&item.quantity>stockFor(p,item.weight)&&<p className="text-xs text-amber-700">Estoque insuficiente · confira antes de salvar.</p>}
           {personalizada&&<button type="button" className="text-xs text-green-800 underline" onClick={()=>abrirPersonalizada(item.key)}>Editar montagem</button>}
         </div>})}
-        <Button type="button" variant="outline" className="w-full" disabled={!items.length||!settings} onClick={aplicarPrecosSite}>{blackAtiva?"Aplicar preços Black Friday":"Aplicar preços por quantidade"}</Button>
+        <Button type="button" variant="outline" className="w-full" disabled={!items.length||!settings} onClick={aplicarPrecosSite}>{blackAtiva?"Aplicar preços Queima de Estoque":"Aplicar preços por quantidade"}</Button>
       </section>
       <section className={sec}>
         <h2 className="font-bold">Recebimento</h2>
@@ -1637,7 +1637,7 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
 
           <section className="bg-white border rounded-xl p-5">
             <div className="space-y-2 text-sm">
-              <Button type="button" variant="outline" className="w-full" disabled={!items.length || !settings} onClick={aplicarPrecosSite}>{blackAtiva ? "Aplicar preços Black Friday / site" : "Aplicar desconto progressivo do site"}</Button>
+              <Button type="button" variant="outline" className="w-full" disabled={!items.length || !settings} onClick={aplicarPrecosSite}>{blackAtiva ? "Aplicar preços Queima de Estoque / site" : "Aplicar desconto progressivo do site"}</Button>
               <p className="text-xs text-gray-500">{totalUnidadesPreco} unidades · preços por faixa, sem desconto duplicado. Valores manuais continuam editáveis.</p>
               <div className="flex justify-between">
                 <span className="text-gray-500">Produtos</span>

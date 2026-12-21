@@ -1,4 +1,4 @@
-import { isBlackFridayActive, blackFridayPrice } from "@/lib/black-friday";
+import { isBlackFridayActive, isStockClearanceActive, blackFridayPrice } from "@/lib/black-friday";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { createServerClient } from "@/integrations/supabase/server";
@@ -287,8 +287,8 @@ export const createOrder = createServerFn({ method: "POST" })
     const bfEligibleCount = data.items.reduce((sum,item)=>{ if(item.custom)return sum; const p:any=item.productId?productMap.get(item.productId):null; if(!p)return sum; if(item.comboPronto)return sum+item.quantity*item.comboPronto.totalUnits; const tipo=String(p.tipo_produto??"marmita").toLowerCase(); return sum+(blackFridayPrice(tipo,tipo==="sopa"?"400g":item.weight||"200g")!==null?item.quantity:0); },0);
     const bfUnlocked = bfActive && bfEligibleCount >= 5;
     const bfItems = bfUnlocked ? data.items.filter(i=>i.opcoes?.blackFriday) : [];
-    if(bfItems.some(i=>i.custom||i.comboPronto||i.opcoes?.consumo!=="congelada"||i.opcoes?.garfoEFaca)) throw new Error("Item Black Friday inválido.");
-    if(bfActive && (data.cupom || data.cashbackUsado > 0)) throw new Error("Descontos não cumulativos durante a Black Friday.");
+    if(bfItems.some(i=>i.custom||i.comboPronto||i.opcoes?.consumo!=="congelada"||i.opcoes?.garfoEFaca)) throw new Error("Item da promoção inválido.");
+    if(bfActive && (data.cupom || data.cashbackUsado > 0)) throw new Error("Descontos não cumulativos durante a Queima de Estoque.");
     const authoritativeItems = data.items.map((item) => {
       if (item.custom) {
         if (!personalizadaCfg.ativo) throw new Error("Marmitas personalizadas estão indisponíveis.");
@@ -384,7 +384,7 @@ export const createOrder = createServerFn({ method: "POST" })
 
       if(bfUnlocked && item.opcoes?.blackFriday) {
         const price=blackFridayPrice(tipo,item.weight);
-        if(price===null) throw new Error("Produto ou tamanho inválido para Black Friday.");
+        if(price===null) throw new Error("Produto ou tamanho inválido para a promoção.");
         return {item,product:p,fullUnitPrice:price,effectiveUnitPrice:price};
       }
       const campaignPrice = bfUnlocked ? blackFridayPrice(tipo,isSopa ? "400g" : (item.weight || "200g")) : null;
@@ -668,7 +668,7 @@ export const createOrder = createServerFn({ method: "POST" })
       horario_recebimento: `${dataProgramadaEfetiva} • ${faixaHorarioEfetiva}`,
       metodo_pagamento: data.pagamento,
       observacao: [
-        bfActive ? "[BLACK_FRIDAY_2026]" : null,
+        bfUnlocked ? (isStockClearanceActive() ? "[QUEIMA_ESTOQUE_2026]" : "[BLACK_FRIDAY_2026]") : null,
         data.observacoes,
         data.troco ? `Troco para: ${data.troco}` : null,
         data.tipoCartao ? `Cartão: ${data.tipoCartao}` : null,
@@ -719,7 +719,7 @@ export const createOrder = createServerFn({ method: "POST" })
       }
 
       const partes: string[] = [];
-      if (bfUnlocked && item.opcoes?.blackFriday) partes.push("Combo Black Friday");
+      if (bfUnlocked && item.opcoes?.blackFriday) partes.push(isStockClearanceActive() ? "Combo Queima de Estoque" : "Combo Black Friday");
       if (item.weight) partes.push(`Peso: ${item.weight}`);
       if (item.opcoes) {
         partes.push(item.opcoes.consumo === "pronta" ? "Pronta p/ consumo" : "Congelada");

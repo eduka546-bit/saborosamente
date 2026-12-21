@@ -254,7 +254,7 @@ function Checkout() {
   }, []);
 
   async function applyCoupon(code: string, viaLink = false) {
-    if (bfActive) { setCouponError("Cupons indisponíveis durante a Black Friday."); return; }
+    if (bfActive) { setCouponError("Cupons indisponíveis durante a Queima de Estoque."); return; }
     const c = (code || couponInput).trim().toUpperCase();
     if (!c) return;
     setCouponLoading(true);
