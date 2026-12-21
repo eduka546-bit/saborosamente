@@ -190,3 +190,30 @@ do $$declare bloqueado boolean:=false;begin
  if not bloqueado then raise exception 'Não admin consultou relatório';end if;
 end $$;
 reset role;
+\ir ../migrations/20261221203000_erp_pessoal.sql
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+do $$
+declare p uuid; c uuid; m uuid; bloqueado boolean;
+begin
+ p:=public.erp_cadastrar_pessoa('Pessoa Teste','TESTE-1','Cozinha','Cozinha','2026-01-01');
+ c:=public.erp_registrar_custo_pessoal(p,'2026-01-01','Salários',1500,'Folha conferida','Gerar',null,'2026-02-05');
+ select movimento_id into m from public.erp_pessoal_custos where id=c;
+ if (select valor from public.financeiro_movimentos where id=m)<>1500 then raise exception 'Valor da folha não preservado';end if;
+ bloqueado:=false;
+ begin perform public.erp_registrar_custo_pessoal(p,'2026-01-01','Salários',1500,'Duplicado','Gerar',null,'2026-02-05');exception when others then bloqueado:=true;end;
+ if not bloqueado then raise exception 'Rubrica duplicada';end if;
+ bloqueado:=false;
+ begin perform public.erp_registrar_custo_pessoal(p,'2026-01-01','Provisão férias',125,'Provisão','Gerar',null,'2026-02-05');exception when others then bloqueado:=true;end;
+ if not bloqueado then raise exception 'Provisão gerou pagamento';end if;
+ perform public.erp_registrar_custo_pessoal(p,'2026-01-01','Provisão férias',125,'Provisão','Sem vínculo',null,null);
+ bloqueado:=false;
+ begin perform public.erp_estornar_custo_pessoal(c,'Tentativa sem cancelar');exception when others then bloqueado:=true;end;
+ if not bloqueado then raise exception 'Estorno sem revisão financeira permitido';end if;
+ update public.financeiro_movimentos set status='Cancelado' where id=m;
+ perform public.erp_estornar_custo_pessoal(c,'Correção autorizada');
+ perform public.erp_desligar_pessoa(p,'2026-02-01','Inativação interna');
+end $$;
+select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
+do $$begin if exists(select 1 from public.erp_pessoal) or exists(select 1 from public.erp_pessoal_custos) then raise exception 'RLS de pessoal violada';end if;end $$;
+reset role;
