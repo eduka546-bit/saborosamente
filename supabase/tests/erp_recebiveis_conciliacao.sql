@@ -106,16 +106,16 @@ select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
 insert into public.erp_documentos_fiscais(id,direcao,modelo,numero,serie,chave_acesso,emitente_nome,emitente_documento,data_emissao,valor_total,origem,itens,xml_original)
 values('13131313-1313-1313-1313-131313131313','Entrada','55','2','1',repeat('2',44),'Fornecedor','12345678000199','2026-01-01',80,'XML','[{"descricao":"Arroz","valorTotal":80}]','<fixture/>');
 do $$
-declare compra uuid; entrada uuid; c uuid; cv uuid; bloqueado boolean;
+declare compra uuid; entrada_id uuid; c uuid; cv uuid; bloqueado boolean;
 begin
  compra:=public.erp_registrar_custo_compra('13131313-1313-1313-1313-131313131313',0,'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',8,80,'8 kg conferidos');
- entrada:=public.erp_receber_estoque(compra,2000,20,'Contagem de 2 kg a R$ 10/kg');
- if (select posterior from public.erp_entradas_estoque where id=entrada)<>10000 or (select custo_medio from public.erp_entradas_estoque where id=entrada)<>10 then raise exception 'Conversão ou custo médio incorreto';end if;
+ entrada_id:=public.erp_receber_estoque(compra,2000,20,'Contagem de 2 kg a R$ 10/kg');
+ if (select posterior from public.erp_entradas_estoque where id=entrada_id)<>10000 or (select custo_medio from public.erp_entradas_estoque where id=entrada_id)<>10 then raise exception 'Conversão ou custo médio incorreto';end if;
  bloqueado:=false;
  begin perform public.erp_receber_estoque(compra,10000,100,'Duplicado');exception when others then bloqueado:=true;end;
  if not bloqueado then raise exception 'Duplicação de entrada';end if;
- perform public.erp_estornar_entrada(entrada,'Entrada lançada incorretamente');
- if (select estorno_id from public.erp_entradas_estoque where id=entrada) is null then raise exception 'Estorno não preservou histórico';end if;
+ perform public.erp_estornar_entrada(entrada_id,'Entrada lançada incorretamente');
+ if (select estorno_id from public.erp_entradas_estoque where id=entrada_id) is null then raise exception 'Estorno não preservou histórico';end if;
  perform public.erp_receber_estoque(compra,2000,20,'Nova contagem conferida');
  select id into c from public.erp_custos_lotes where lote_id='cccccccc-cccc-cccc-cccc-cccccccccccc';
  cv:=public.erp_vincular_cmv('cdcdcdcd-cdcd-cdcd-cdcd-cdcdcdcdcdcd',c,3,'Lote e gramatura confirmados');
