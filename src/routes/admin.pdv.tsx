@@ -375,10 +375,11 @@ function AdminPDV() {
         });
       }
 
-      // 4. Imprimir cupom (se marcado)
+      // 4. Imprimir comprovante de venda (se marcado)
       if (imprimirCupom) {
         const orderParaImprimir = {
           id: order.id,
+          comprovante_venda: true,
           nome_cliente: cliente?.nome ?? "Balcão",
           telefone_cliente: cliente?.telefone,
           created_at: order.created_at,
@@ -455,6 +456,7 @@ function AdminPDV() {
           <span>
             {totalQty} {totalQty === 1 ? "item" : "itens"}
           </span>
+          <a href="/admin/financeiro/transacoes" className="text-white/90 hover:text-white text-xs underline">Documentos de vendas</a>
           <a href="/admin" className="text-white/60 hover:text-white text-xs underline">
             Voltar
           </a>
@@ -1122,7 +1124,7 @@ function AdminPDV() {
                 onChange={(e) => setImprimirCupom(e.target.checked)}
                 className="size-4 accent-[#086e45]"
               />
-              <span className="text-xs font-bold text-gray-600">Imprimir cupom</span>
+              <span className="text-xs font-bold text-gray-600">Imprimir comprovante de venda</span>
             </label>
             <button
               onClick={finalizarVenda}
@@ -1179,3 +1181,4 @@ function AdminPDV() {
     </div>
   );
 }
+

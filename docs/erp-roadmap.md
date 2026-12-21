@@ -22,3 +22,8 @@ A operação existente é a fonte dos dados de pedidos, clientes, fichas técnic
 - SEF SC: https://www.sef.sc.gov.br/saiba-mais/nfc-e-nota-fiscal-de-consumidor-eletronica
 - Credenciamento PAF: https://www.sef.sc.gov.br/servicos/solicitar-credenciamento-como-desenvolvedor-do-paf-nfce
 - Portal NF-e: https://www.nfe.fazenda.gov.br/portal/
+
+## Venda: comprovante e preparação fiscal
+- Em PDV e Transações, o comprovante comercial imprime com "SEM VALOR FISCAL". A segunda via usa os itens reais do pedido e impressão/PDF pelo navegador. Preserva a impressão operacional existente.
+- A tela de documentos da venda cria um único rascunho interno por pedido entregue, modelo 55 ou 65, com valores/itens copiados do banco. Não atribui série, numeração, chave, QR code ou protocolo fiscal, não transmite e não emite.
+- Antes de liberar emissão: configurar emitente e certificado via backend, credenciamento e provedor conforme as regras de SC, classificação tributária validada, revisão dos dados do destinatário e pagamentos, homologação, controle de duplicidade de documentos já emitidos externamente, autorização e eventos fiscais. Só disponibilizar DANFE após retorno oficial válido.
