@@ -138,8 +138,9 @@ returns uuid language plpgsql security invoker set search_path='' as $$
 declare e public.erp_extrato_bancario%rowtype; m public.financeiro_movimentos%rowtype; total numeric:=0; qt integer:=0; lote_id uuid:=gen_random_uuid();
 begin
  if not public.has_role(auth.uid(),'admin'::public.app_role) then raise exception 'Acesso não autorizado'; end if;
- select * into e from public.erp_extrato_bancario where id=p_extrato for update;
+ select * into e from public.erp_extrato_bancario where id=p_extrato;
  if not found then raise exception 'Extrato não encontrado'; end if;
+ perform 1 from public.financeiro_contas where id=e.conta_id for update;
  if exists(select 1 from public.erp_conciliacoes where extrato_id=e.id and ativo) then raise exception 'Linha já conciliada'; end if;
  if coalesce(cardinality(p_movimentos),0) not between 1 and 100 then raise exception 'Selecione de 1 a 100 movimentos'; end if;
  for m in select * from public.financeiro_movimentos where id=any(p_movimentos) order by id for update loop
@@ -157,12 +158,13 @@ grant execute on function public.erp_conciliar_extrato(uuid,uuid[]) to authentic
 
 create function public.erp_desfazer_conciliacao(p_extrato uuid,p_motivo text) returns integer
 language plpgsql security invoker set search_path='' as $$
-declare n integer;
+declare n integer; conta uuid;
 begin
  if not public.has_role(auth.uid(),'admin'::public.app_role) then raise exception 'Acesso não autorizado'; end if;
  if p_motivo is null or length(trim(p_motivo))<3 then raise exception 'Informe o motivo da revisão'; end if;
- perform 1 from public.erp_extrato_bancario where id=p_extrato for update;
+ select conta_id into conta from public.erp_extrato_bancario where id=p_extrato;
  if not found then raise exception 'Extrato não encontrado'; end if;
+ perform 1 from public.financeiro_contas where id=conta for update;
  update public.erp_conciliacoes set ativo=false,motivo_desfazer=trim(p_motivo) where extrato_id=p_extrato and ativo;
  get diagnostics n=row_count;
  return n;
