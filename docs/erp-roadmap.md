@@ -70,3 +70,7 @@ A operação existente é a fonte dos dados de pedidos, clientes, fichas técnic
 - Cadastro interno de pessoas, função, centro, início e inativação auditada. Sem documentos pessoais ou dados bancários.
 - Rubricas mensais confirmadas com base em folha/comprovante (salário, extras, benefícios, encargos, férias, 13º, rescisão, provisões e outros). Escolha entre registro informativo, vínculo exato a despesa existente ou geração explicitamente confirmada de conta a pagar. Provisões gerenciais não geram pagamento. Proteção de duplicidade por pessoa/mês/rubrica, reabertura necessária em meses fechados, estorno com revisão do lançamento associado.
 - Não calcula folha oficial, férias, encargos, tributos ou obrigações trabalhistas; integração com contador/eSocial e retificações formais são etapas externas. Conferir valores sem duplicar rubricas; não inclui automaticamente provisões na DRE.
+
+## Orçamento e ponto de equilíbrio
+- Metas mensais de receitas/despesas por categoria e centro, revisão auditada e bloqueio em mês fechado; compara com lançamentos registrados por competência e mostra valores sem meta.
+- Simulador de ponto de equilíbrio e meta de resultado com preço líquido, custo variável e despesas fixas explicitamente confirmados; pode copiar fixos registrados, não presume custo completo, não é resultado realizado.

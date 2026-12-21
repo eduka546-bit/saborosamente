@@ -217,3 +217,17 @@ end $$;
 select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
 do $$begin if exists(select 1 from public.erp_pessoal) or exists(select 1 from public.erp_pessoal_custos) then raise exception 'RLS de pessoal violada';end if;end $$;
 reset role;
+\ir ../migrations/20261221210000_erp_orcamentos.sql
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+do $$declare a uuid; b uuid; f uuid; bloqueado boolean;begin
+ a:=public.erp_salvar_orcamento('2026-01-01','Despesa','Energia elétrica','Cozinha',100,'Planejamento');
+ b:=public.erp_salvar_orcamento('2026-01-01','Despesa','Energia elétrica','Cozinha',120,'Revisão');
+ if a<>b or (select meta from public.erp_orcamentos where id=a)<>120 then raise exception 'Revisão de orçamento incorreta';end if;
+ f:=public.erp_fechar_mes('2026-01-01','Fechamento após revisão');
+ bloqueado:=false;
+ begin perform public.erp_salvar_orcamento('2026-01-01','Despesa','Energia elétrica','Cozinha',130,'Tentativa retroativa');exception when others then bloqueado:=true;end;
+ if not bloqueado then raise exception 'Meta de mês fechado alterada';end if;
+ perform public.erp_reabrir_mes(f,'Fim do teste');
+end $$;
+reset role;
