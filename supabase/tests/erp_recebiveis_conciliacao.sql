@@ -90,3 +90,42 @@ do $$declare bloqueado boolean:=false;begin
  if not bloqueado then raise exception 'Não admin registrou custo';end if;
 end $$;
 reset role;
+
+-- Physical receiving and CMV tests, separate from production data.
+create table public.cozinha_estoque(id uuid primary key,ingrediente_id uuid unique,unidade text,quantidade_atual numeric,updated_at timestamptz,updated_by uuid);
+create table public.cozinha_movimentacoes_ingredientes(id uuid primary key default gen_random_uuid(),ingrediente_id uuid,tipo text check(tipo in ('consumo_producao','estorno_producao','ajuste')),quantidade numeric,observacao text,criado_por uuid);
+alter table public.cozinha_lotes_producao add column produto_id uuid;
+update public.cozinha_lotes_producao set produto_id='12345678-1234-1234-1234-123456789012';
+create table public.pedido_itens(id uuid primary key,pedido_id uuid,produto_id uuid,quantidade integer);
+insert into public.cozinha_estoque values('12121212-1212-1212-1212-121212121212','bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','g',2000,now(),null);
+insert into public.pedidos values('abababab-abab-abab-abab-abababababab','entregue',100,100,'Pix','2026-01-05 12:00:00+00');
+insert into public.pedido_itens values('cdcdcdcd-cdcd-cdcd-cdcd-cdcdcdcdcdcd','abababab-abab-abab-abab-abababababab','12345678-1234-1234-1234-123456789012',3);
+\ir ../migrations/20261221190000_erp_estoque_cmv.sql
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+insert into public.erp_documentos_fiscais(id,direcao,modelo,numero,serie,chave_acesso,emitente_nome,emitente_documento,data_emissao,valor_total,origem,itens,xml_original)
+values('13131313-1313-1313-1313-131313131313','Entrada','55','2','1',repeat('2',44),'Fornecedor','12345678000199','2026-01-01',80,'XML','[{"descricao":"Arroz","valorTotal":80}]','<fixture/>');
+do $$
+declare compra uuid; entrada uuid; c uuid; cv uuid; bloqueado boolean;
+begin
+ compra:=public.erp_registrar_custo_compra('13131313-1313-1313-1313-131313131313',0,'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',8,80,'8 kg conferidos');
+ entrada:=public.erp_receber_estoque(compra,2000,20,'Contagem de 2 kg a R$ 10/kg');
+ if (select posterior from public.erp_entradas_estoque where id=entrada)<>10000 or (select custo_medio from public.erp_entradas_estoque where id=entrada)<>10 then raise exception 'Conversão ou custo médio incorreto';end if;
+ bloqueado:=false;
+ begin perform public.erp_receber_estoque(compra,10000,100,'Duplicado');exception when others then bloqueado:=true;end;
+ if not bloqueado then raise exception 'Duplicação de entrada';end if;
+ perform public.erp_estornar_entrada(entrada,'Entrada lançada incorretamente');
+ if (select estorno_id from public.erp_entradas_estoque where id=entrada) is null then raise exception 'Estorno não preservou histórico';end if;
+ perform public.erp_receber_estoque(compra,2000,20,'Nova contagem conferida');
+ select id into c from public.erp_custos_lotes where lote_id='cccccccc-cccc-cccc-cccc-cccccccccccc';
+ cv:=public.erp_vincular_cmv('cdcdcdcd-cdcd-cdcd-cdcd-cdcdcdcdcdcd',c,3,'Lote e gramatura confirmados');
+ if (select custo_materiais_embalagem from public.erp_cmv_vendas where id=cv)<>21 or (select outros_custos_diretos from public.erp_cmv_vendas where id=cv)<>1.50 then raise exception 'CMV incorreto';end if;
+ bloqueado:=false;
+ begin perform public.erp_vincular_cmv('cdcdcdcd-cdcd-cdcd-cdcd-cdcdcdcdcdcd',c,1,'Excesso');exception when others then bloqueado:=true;end;
+ if not bloqueado then raise exception 'CMV excedeu item vendido';end if;
+ perform public.erp_estornar_cmv(cv,'Corrigir vínculo');
+ if (select estornado_at from public.erp_cmv_vendas where id=cv) is null then raise exception 'Estorno CMV não registrado';end if;
+ perform public.erp_vincular_cmv('cdcdcdcd-cdcd-cdcd-cdcd-cdcdcdcdcdcd',c,3,'Lote confirmado novamente');
+end $$;
+reset role;
+do $$begin if (select quantidade_atual from public.cozinha_estoque where id='12121212-1212-1212-1212-121212121212')<>10000 then raise exception 'Saldo físico final incorreto';end if;end $$;

@@ -1,3 +1,4 @@
+import { ErpEstoqueCmv } from "@/components/admin/ErpEstoqueCmv";
 import { ErpCustos } from "@/components/admin/ErpCustos";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,7 +20,7 @@ const primary="rounded-lg bg-[#086e45] px-4 py-2 text-sm font-semibold text-whit
 const secondary="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium";
 const panel="rounded-xl border border-gray-200 bg-white p-4 md:p-5";
 const categories=["Vendas","Ingredientes e insumos","Embalagens","Aluguel","Energia elétrica","Água","Gás","Funcionários","Encargos e benefícios","Marketing","Contabilidade","Internet e telefone","Sistemas e assinaturas","Manutenção","Limpeza e higiene","Entrega e combustível","Taxas de pagamento","Impostos","Pró-labore","Equipamentos","Ajustes identificados","Outros"];
-const tabs=["Visão geral","Lançamentos","Recebíveis","Contas","Conciliação","Taxas","Fornecedores","Fiscal","Compras e custos","Produção e estoque","Recorrências","Config. fiscal"] as const;
+const tabs=["Visão geral","Lançamentos","Recebíveis","Contas","Conciliação","Taxas","Fornecedores","Fiscal","Compras e custos","Produção e estoque","Entradas de estoque","CMV e DRE","Recorrências","Config. fiscal"] as const;
 type Tab=typeof tabs[number];
 type Draft=Omit<Movimento,"id"|"valor"> & {valor:string};
 const blank=():Draft=>({descricao:"",tipo:"Despesa",categoria:"Ingredientes e insumos",natureza:"Variável",centro:"Cozinha",valor:"",competencia:hoje(),vencimento:hoje(),liquidacao:null,status:"Pendente",conta_id:null,destino_id:null,documento:null,observacao:null});
@@ -96,6 +97,7 @@ function Financeiro(){
     {(tab==="Visão geral"||tab==="Lançamentos")&&<div className="flex items-center gap-3"><label htmlFor="fin-month" className="text-sm font-medium">Competência / período</label><input id="fin-month" type="month" value={month} onChange={e=>{if(e.target.value)setMonth(e.target.value)}} className={field+" max-w-44"}/></div>}
     {tab==="Config. fiscal"?<ErpCadastroFiscal/>:tab==="Recorrências"?<ErpRecorrencias/>:(tab==="Fiscal"||tab==="Fornecedores")?<ErpFiscal view={tab}/>:q.isPending?<p className={panel}>Carregando financeiro…</p>:q.isError?<div role="alert" className={panel+" text-red-700"}><p>Não foi possível carregar os dados financeiros. Confira a permissão e a migração.</p><button className={secondary} onClick={()=>void q.refetch()}>Tentar novamente</button></div>:<>
     {(tab==="Compras e custos"||tab==="Produção e estoque")&&<ErpCustos key={tab} view={tab}/>}
+    {(tab==="Entradas de estoque"||tab==="CMV e DRE")&&<ErpEstoqueCmv key={tab} view={tab} movs={movs}/>}
     {tab==="Recebíveis"&&<ErpRecebiveis contas={contas} movs={movs}/>}
     {tab==="Conciliação"&&<ErpConciliacao contas={contas} movs={movs}/>}
     {tab==="Visão geral"&&<>
