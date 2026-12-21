@@ -1,3 +1,4 @@
+import { GerencialLoja } from "@/components/GerencialLoja";
 import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { useMemo, useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -475,6 +476,7 @@ export function DashboardPedidosPreview() {
   return (
     <div className="min-h-screen bg-[#f7f8f5] px-3 py-5 text-[#273b30] sm:px-6 lg:px-8">
       <div className="mx-auto max-w-[1500px]">
+        <GerencialLoja orders />
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-[#194e32]">Gestão de Pedidos</h1>
