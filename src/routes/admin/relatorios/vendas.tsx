@@ -1,3 +1,4 @@
+import { GerencialLoja } from "@/components/GerencialLoja";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -70,6 +71,7 @@ function AdminRelatoriosVendasPage() {
 
   return (
     <div className="p-4 md:p-6 max-w-[1600px] mx-auto">
+      <details className="mb-5"><summary className="cursor-pointer text-emerald-800 font-semibold">Histórico gerencial e comparativo anual</summary><GerencialLoja /></details>
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-[#5850ec]">Pedidos e Vendas</h1>
         <p className="text-gray-500 text-sm mt-1">
