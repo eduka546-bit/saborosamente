@@ -679,7 +679,7 @@ begin
  select id into reg from public.erp_emitente_regimes where emitente_id='18181818-1111-2222-3333-444444444444' and vigencia<=dt order by vigencia desc limit 1;
  insert into public.erp_classificacao_produtos(emitente_regime_id,produto_id,operacao,ncm,cfop,origem,cst_csosn,vigencia,revisao_informada)
  select reg,v.id,'Venda interna','00000000','5102','0','102',dt,'Apenas fixture sintética'
- from public.produtos v where v.id in('12345678-1234-1234-1234-123456789012','22222222-3333-4444-5555-666666666666','33333333-4444-5555-6666-777777777777');
+ from (values('12345678-1234-1234-1234-123456789012'::uuid),('22222222-3333-4444-5555-666666666666'::uuid),('33333333-4444-5555-6666-777777777777'::uuid)) v(id);
  k:=public.erp_prevalidar_emissao('28282828-1111-2222-3333-444444444444',p,'Venda interna','Revisão de teste');
  c:=public.erp_compor_venda_fiscal(k,0.02,0.03,0,0.01,'[{"meio":"Pix","valor":30},{"meio":"Dinheiro","valor":30}]','Composição teste');
  for it in select value from jsonb_array_elements((select itens from public.erp_composicoes_fiscais where id=c)) loop
