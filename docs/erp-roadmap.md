@@ -113,3 +113,9 @@ A operação existente é a fonte dos dados de pedidos, clientes, fichas técnic
 - Vinculação opcional de saída a uma venda entregue de mesmo total, com unicidade ativa e histórico de revisão. A igualdade de valores não prova a identidade da venda; o administrador confirma a referência.
 - Não é validação de assinatura digital, consulta online de situação/cancelamento ou autorização oficial. Sem alterações em estoque, caixa ou faturamento. A revogação local não cancela NF.
 - Uma venda com XML vinculado bloqueia novos rascunhos internos.
+
+### Eventos fiscais externos
+- Cancelamento: importação de XML processado individual com retorno, chave, protocolo da nota original, titular, sequência, ambiente e status informado conferidos. Não é assinatura validada nem consulta oficial.
+- Devolução: associa NF-e conferida com finalidade informada 4 à nota original explicitamente referenciada no XML (cabeçalho ou item), mesmo CNPJ e direção oposta. Permite múltiplas devoluções/parciais sem presumir valores estornáveis ou quantidades devolvidas; nenhum caixa ou estoque é alterado.
+- O histórico inclui origem, operador, protocolo e revisão motivada; bloqueia duplicidades ativas e protege conferências associadas. Um evento de cancelamento externo aparece na venda vinculada e impede novas associações de devolução enquanto a evidência estiver ativa. Revisar vínculo não cancela nem restabelece qualquer documento perante a SEFAZ.
+- Ainda não transmite eventos, não consulta situação fiscal em tempo real, não valida assinatura ou regras fiscais por operação. Fonte de leiaute: MOC NF-e/NFC-e e NT 2025.002 (referências a nível de nota ou item).

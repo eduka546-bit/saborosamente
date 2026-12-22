@@ -28,7 +28,11 @@ export function VendaDocumentos({id,onClose}:{id:string;onClose:()=>void}){
  }});
  const externo=useQuery({queryKey:["erp-documento-externo-venda",id],queryFn:async()=>{
   const {data,error}=await supabase.from("erp_conferencias_fiscais").select("id,documento_id,status_xml").eq("pedido_id",id).is("revogado_em",null).maybeSingle();
-  if(error)throw error;return data;
+  if(error)throw error;
+  if(!data)return null;
+  const {data:events,error:ee}=await supabase.from("erp_eventos_fiscais").select("tipo").eq("documento_id",data.documento_id).is("revogado_em",null);
+  if(ee)throw ee;
+  return {...data,cancelamento:(events??[]).some((e:{tipo:string})=>e.tipo==="Cancelamento"),devolucoes:(events??[]).filter((e:{tipo:string})=>e.tipo==="Devolução").length};
  }});
  const v=venda.data;
  const can=!!v&&v.status==="entregue"&&v.itens.length>0&&Number.isFinite(v.valor_total)&&v.valor_total>=0&&v.itens.every(i=>i.quantidade>0&&Number.isFinite(i.preco_unitario)&&i.preco_unitario>=0);
@@ -50,7 +54,7 @@ export function VendaDocumentos({id,onClose}:{id:string;onClose:()=>void}){
    <div className="grid gap-4 md:grid-cols-2">
    <div className="border rounded-lg p-3 space-y-2"><h3 className="font-semibold">Comprovante de venda</h3><p className="text-xs text-gray-500">Impressão na térmica ou PDF pelo navegador. Não possui valor fiscal e não comprova liquidação bancária.</p><button className={primary} disabled={!can} onClick={()=>printReceipt({...v,comprovante_venda:true})}>Imprimir / salvar PDF</button></div>
    <div className="border rounded-lg p-3 space-y-2"><h3 className="font-semibold">Preparação para emissão fiscal</h3><p className="text-xs text-gray-500">Nenhuma NF é autorizada ou emitida aqui. O rascunho requer revisão tributária e integração com emissor fiscal.</p>
-   {externo.isPending?<p>Consultando documento externo…</p>:externo.isError?<p role="alert">Conferência fiscal indisponível.</p>:externo.data?<p className="text-sm text-green-800">Venda vinculada a XML externo conferido internamente. Consulte Financeiro › Fiscal › Conferência fiscal. Situação atual na SEFAZ não consultada.</p>:draft.isPending?<p className="text-sm">Consultando rascunho…</p>:draft.isError?<p className="text-sm text-red-700">Módulo fiscal indisponível.</p>:draft.data?<div className="text-sm"><b>Rascunho modelo {draft.data.modelo}</b><p className="text-amber-700">Não transmitido à SEFAZ.</p><p className="text-xs text-gray-500">Identificador interno: {String(draft.data.id).slice(0,8)}</p></div>:<>
+   {externo.isPending?<p>Consultando documento externo…</p>:externo.isError?<p role="alert">Conferência fiscal indisponível.</p>:externo.data?<p className="text-sm text-green-800">Venda vinculada a XML externo conferido internamente. {externo.data.cancelamento&&<strong className="text-red-700">Há evidência externa de cancelamento. </strong>}{externo.data.devolucoes>0&&<strong>Há {externo.data.devolucoes} vínculo(s) de devolução. </strong>}Consulte Financeiro › Fiscal › Conferência fiscal. Situação atual na SEFAZ não consultada.</p>:draft.isPending?<p className="text-sm">Consultando rascunho…</p>:draft.isError?<p className="text-sm text-red-700">Módulo fiscal indisponível.</p>:draft.data?<div className="text-sm"><b>Rascunho modelo {draft.data.modelo}</b><p className="text-amber-700">Não transmitido à SEFAZ.</p><p className="text-xs text-gray-500">Identificador interno: {String(draft.data.id).slice(0,8)}</p></div>:<>
    <label className="block text-xs font-semibold">Modelo<select className="block w-full rounded-lg border p-2 text-sm" value={modelo} onChange={e=>setModelo(e.target.value)}><option value="65">65 — NFC-e (consumidor)</option><option value="55">55 — NF-e</option></select></label>
    <label className="block text-xs font-semibold">CPF/CNPJ do destinatário (se informado)<input className="block w-full rounded-lg border p-2 text-sm" maxLength={18} value={doc} onChange={e=>setDoc(e.target.value)}/></label>
    <button type="button" className={secondary} disabled={!can||busy} onClick={()=>void prepare()}>Criar rascunho de {modelo==="65"?"NFC-e":"NF-e"}</button></>}

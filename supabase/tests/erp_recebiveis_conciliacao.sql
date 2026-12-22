@@ -528,3 +528,51 @@ do $$declare b boolean:=false;begin
  if not b then raise exception 'Não admin conferiu XML';end if;
 end $$;
 reset role;
+
+-- External event evidence; synthetic XML only.
+\ir ../migrations/20261222133000_erp_eventos_fiscais.sql
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+insert into public.erp_documentos_fiscais(id,direcao,modelo,numero,serie,chave_acesso,emitente_nome,emitente_documento,destinatario_documento,data_emissao,valor_total,origem,protocolo_informado,xml_original)
+values('21212121-1111-2222-3333-444444444444','Entrada','55','2','1','42260122222222000122550010000000021000000000','Empresa teste B','22222222000122','11111111000111','2026-01-02',40,'XML','123456789012346',
+'<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe Id="NFe42260122222222000122550010000000021000000000"><ide><mod>55</mod><serie>1</serie><nNF>2</nNF><dhEmi>2026-01-02T12:00:00-03:00</dhEmi><tpAmb>1</tpAmb><finNFe>4</finNFe><NFref><refNFe>42260111111111000111650010000000011000000005</refNFe></NFref></ide><emit><CNPJ>22222222000122</CNPJ></emit><dest><CNPJ>11111111000111</CNPJ></dest><total><ICMSTot><vNF>40.00</vNF></ICMSTot></total></infNFe></NFe><protNFe><infProt><tpAmb>1</tpAmb><chNFe>42260122222222000122550010000000021000000000</chNFe><nProt>123456789012346</nProt><cStat>100</cStat></infProt></protNFe></nfeProc>');
+do $$declare d uuid:='20202020-1111-2222-3333-444444444444'; r uuid:='21212121-1111-2222-3333-444444444444'; e uuid:='18181818-1111-2222-3333-444444444444'; idc uuid; idr uuid; b boolean; movs bigint; evento text:=
+'<procEventoNFe xmlns="http://www.portalfiscal.inf.br/nfe"><evento><infEvento Id="ID1101114226011111111100011165001000000001100000000501"><tpAmb>1</tpAmb><CNPJ>11111111000111</CNPJ><chNFe>42260111111111000111650010000000011000000005</chNFe><tpEvento>110111</tpEvento><nSeqEvento>1</nSeqEvento><detEvento><nProt>123456789012345</nProt></detEvento></infEvento></evento><retEvento><infEvento><tpAmb>1</tpAmb><cStat>135</cStat><chNFe>42260111111111000111650010000000011000000005</chNFe><tpEvento>110111</tpEvento><nSeqEvento>1</nSeqEvento><dhRegEvento>2026-01-02T12:00:00-03:00</dhRegEvento><nProt>123456789012349</nProt></infEvento></retEvento></procEventoNFe>';
+begin
+ select count(*) into movs from public.financeiro_movimentos;
+ perform public.erp_conferir_documento_fiscal(r,e,null,'Devolução teste');
+ b:=false;begin perform public.erp_vincular_devolucao_fiscal(r,d,'Direção invertida');exception when others then b:=true;end;
+ if not b then raise exception 'Vínculo inválido aceito';end if;
+ idr:=public.erp_vincular_devolucao_fiscal(d,r,'Devolução parcial');
+ b:=false;begin perform public.erp_vincular_devolucao_fiscal(d,r,'Duplicado');exception when unique_violation then b:=true;end;
+ if not b then raise exception 'Devolução duplicada';end if;
+ b:=false;begin perform public.erp_registrar_cancelamento_xml(d,replace(evento,'<cStat>135</cStat>','<cStat>136</cStat>'),'Retorno não vinculado');exception when others then b:=true;end;
+ if not b then raise exception 'Evento sem vínculo aceito';end if;
+ b:=false;begin perform public.erp_registrar_cancelamento_xml(d,replace(evento,'<tpAmb>1</tpAmb>','<tpAmb>2</tpAmb>'),'Homologação');exception when others then b:=true;end;
+ if not b then raise exception 'Evento de homologação aceito';end if;
+ b:=false;begin perform public.erp_registrar_cancelamento_xml(d,replace(evento,'123456789012345','999999999999999'),'Protocolo divergente');exception when others then b:=true;end;
+ if not b then raise exception 'Protocolo divergente aceito';end if;
+ idc:=public.erp_registrar_cancelamento_xml(d,evento,'Evento válido');
+ if not exists(select 1 from public.erp_eventos_fiscais where id=idc and documento_id=d and protocolo_evento='123456789012349') then raise exception 'Evento não gravado';end if;
+ b:=false;begin perform public.erp_registrar_cancelamento_xml(d,evento,'Duplicado');exception when unique_violation then b:=true;end;
+ if not b then raise exception 'Evento duplicado aceito';end if;
+ b:=false;begin perform public.erp_revogar_conferencia_fiscal((select id from public.erp_conferencias_fiscais where documento_id=d and revogado_em is null),'Revisão');exception when others then b:=true;end;
+ if not b then raise exception 'Conferência com evento ativa desvinculada';end if;
+ perform public.erp_revogar_evento_fiscal(idr,'Revisar devolução');
+ b:=false;begin perform public.erp_vincular_devolucao_fiscal(d,r,'Original cancelada');exception when others then b:=true;end;
+ if not b then raise exception 'Devolução vinculada após cancelamento';end if;
+ perform public.erp_revogar_evento_fiscal(idc,'Revisar evidência');
+ if not exists(select 1 from public.erp_eventos_fiscais where id=idc and revogado_em is not null and xml_evento=evento) then raise exception 'Histórico perdido';end if;
+ perform public.erp_registrar_cancelamento_xml(d,evento,'Reconferência');
+ perform public.erp_registrar_cancelamento_xml(r,replace(replace(replace(replace(evento,'42260111111111000111650010000000011000000005','42260122222222000122550010000000021000000000'),'11111111000111','22222222000122'),'123456789012345','123456789012346'),'123456789012349','123456789012350'),'Cancelamento devolução');
+ b:=false;begin perform public.erp_gerar_conta_nota(r,'2026-01-03','Ingredientes e insumos','Cozinha','Variável');exception when others then b:=true;end;
+ if not b then raise exception 'Conta a pagar gerada de nota sinalizada';end if;
+ if (select count(*) from public.financeiro_movimentos)<>movs then raise exception 'Evento fiscal alterou caixa';end if;
+end $$;
+select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
+do $$declare b boolean:=false;begin
+ if exists(select 1 from public.erp_eventos_fiscais) then raise exception 'Evento fiscal exposto';end if;
+ begin perform public.erp_registrar_cancelamento_xml(null,null,'Sem acesso');exception when others then b:=true;end;
+ if not b then raise exception 'Não admin registrou cancelamento';end if;
+end $$;
+reset role;
