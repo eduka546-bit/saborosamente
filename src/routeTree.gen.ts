@@ -20,6 +20,7 @@ import { Route as CozinhaRouteImport } from './routes/cozinha'
 import { Route as CozinhaLoginRouteImport } from './routes/cozinha-login'
 import { Route as EmailCancelarRouteImport } from './routes/email-cancelar'
 import { Route as EntregasRouteImport } from './routes/entregas'
+import { Route as ErpConsultaRouteImport } from './routes/erp-consulta'
 import { Route as FaleConoscoRouteImport } from './routes/fale-conosco'
 import { Route as IndicarRouteImport } from './routes/indicar'
 import { Route as MeusPedidosRouteImport } from './routes/meus-pedidos'
@@ -155,6 +156,11 @@ const EmailCancelarRoute = EmailCancelarRouteImport.update({
 const EntregasRoute = EntregasRouteImport.update({
   id: '/entregas',
   path: '/entregas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ErpConsultaRoute = ErpConsultaRouteImport.update({
+  id: '/erp-consulta',
+  path: '/erp-consulta',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FaleConoscoRoute = FaleConoscoRouteImport.update({
@@ -591,6 +597,7 @@ export interface FileRoutesByFullPath {
   '/cozinha-login': typeof CozinhaLoginRoute
   '/email-cancelar': typeof EmailCancelarRoute
   '/entregas': typeof EntregasRoute
+  '/erp-consulta': typeof ErpConsultaRoute
   '/fale-conosco': typeof FaleConoscoRoute
   '/indicar': typeof IndicarRoute
   '/meus-pedidos': typeof MeusPedidosRoute
@@ -684,6 +691,7 @@ export interface FileRoutesByTo {
   '/cozinha-login': typeof CozinhaLoginRoute
   '/email-cancelar': typeof EmailCancelarRoute
   '/entregas': typeof EntregasRoute
+  '/erp-consulta': typeof ErpConsultaRoute
   '/fale-conosco': typeof FaleConoscoRoute
   '/indicar': typeof IndicarRoute
   '/meus-pedidos': typeof MeusPedidosRoute
@@ -778,6 +786,7 @@ export interface FileRoutesById {
   '/cozinha-login': typeof CozinhaLoginRoute
   '/email-cancelar': typeof EmailCancelarRoute
   '/entregas': typeof EntregasRoute
+  '/erp-consulta': typeof ErpConsultaRoute
   '/fale-conosco': typeof FaleConoscoRoute
   '/indicar': typeof IndicarRoute
   '/meus-pedidos': typeof MeusPedidosRoute
@@ -874,6 +883,7 @@ export interface FileRouteTypes {
     | '/cozinha-login'
     | '/email-cancelar'
     | '/entregas'
+    | '/erp-consulta'
     | '/fale-conosco'
     | '/indicar'
     | '/meus-pedidos'
@@ -967,6 +977,7 @@ export interface FileRouteTypes {
     | '/cozinha-login'
     | '/email-cancelar'
     | '/entregas'
+    | '/erp-consulta'
     | '/fale-conosco'
     | '/indicar'
     | '/meus-pedidos'
@@ -1060,6 +1071,7 @@ export interface FileRouteTypes {
     | '/cozinha-login'
     | '/email-cancelar'
     | '/entregas'
+    | '/erp-consulta'
     | '/fale-conosco'
     | '/indicar'
     | '/meus-pedidos'
@@ -1155,6 +1167,7 @@ export interface RootRouteChildren {
   CozinhaLoginRoute: typeof CozinhaLoginRoute
   EmailCancelarRoute: typeof EmailCancelarRoute
   EntregasRoute: typeof EntregasRoute
+  ErpConsultaRoute: typeof ErpConsultaRoute
   FaleConoscoRoute: typeof FaleConoscoRoute
   IndicarRoute: typeof IndicarRoute
   MeusPedidosRoute: typeof MeusPedidosRoute
@@ -1242,6 +1255,13 @@ declare module '@tanstack/react-router' {
       path: '/entregas'
       fullPath: '/entregas'
       preLoaderRoute: typeof EntregasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/erp-consulta': {
+      id: '/erp-consulta'
+      path: '/erp-consulta'
+      fullPath: '/erp-consulta'
+      preLoaderRoute: typeof ErpConsultaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/fale-conosco': {
@@ -2009,6 +2029,7 @@ const rootRouteChildren: RootRouteChildren = {
   CozinhaLoginRoute: CozinhaLoginRoute,
   EmailCancelarRoute: EmailCancelarRoute,
   EntregasRoute: EntregasRoute,
+  ErpConsultaRoute: ErpConsultaRoute,
   FaleConoscoRoute: FaleConoscoRoute,
   IndicarRoute: IndicarRoute,
   MeusPedidosRoute: MeusPedidosRoute,
