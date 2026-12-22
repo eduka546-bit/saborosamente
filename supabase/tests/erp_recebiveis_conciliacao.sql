@@ -616,3 +616,46 @@ do $$declare b boolean:=false;begin
  if not b then raise exception 'Não administrador pré-validou emissão';end if;
 end $$;
 reset role;
+
+-- Commercial amounts, exact cent allocation, payment composition and tax arithmetic.
+\ir ../migrations/20261222143000_erp_composicao_fiscal.sql
+insert into public.pedidos(id,status,valor_total,total,metodo_pagamento,created_at) values('26262626-1111-2222-3333-444444444444','entregue',59.99,59.99,'Misto',now());
+insert into public.pedido_itens(id,pedido_id,produto_id,quantidade,preco_unitario,nome_item) values
+ ('27272727-1111-2222-3333-444444444441','26262626-1111-2222-3333-444444444444','12345678-1234-1234-1234-123456789012',1,10,'Item A'),
+ ('27272727-1111-2222-3333-444444444442','26262626-1111-2222-3333-444444444444','22222222-3333-4444-5555-666666666666',1,20,'Item B'),
+ ('27272727-1111-2222-3333-444444444443','26262626-1111-2222-3333-444444444444','33333333-4444-5555-6666-777777777777',1,30,'Item C');
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+insert into public.erp_rascunhos_emissao(id,pedido_id,modelo,dados_venda,itens) values
+ ('28282828-1111-2222-3333-444444444444','26262626-1111-2222-3333-444444444444','65','{"total":59.99}','[{"id":"27272727-1111-2222-3333-444444444441","produto_id":"12345678-1234-1234-1234-123456789012","quantidade":1,"preco_unitario":10,"descricao":"Item A"},{"id":"27272727-1111-2222-3333-444444444442","produto_id":"22222222-3333-4444-5555-666666666666","quantidade":1,"preco_unitario":20,"descricao":"Item B"},{"id":"27272727-1111-2222-3333-444444444443","produto_id":"33333333-4444-5555-6666-777777777777","quantidade":1,"preco_unitario":30,"descricao":"Item C"}]');
+do $$declare k uuid;p uuid;c uuid;t uuid;i uuid:='27272727-1111-2222-3333-444444444441';b boolean; lin jsonb; movs bigint;begin
+ select count(*) into movs from public.financeiro_movimentos;
+ select id into p from public.erp_perfis_emissor where emitente_id='18181818-1111-2222-3333-444444444444' and modelo='65' and desativado_em is null;
+ k:=public.erp_prevalidar_emissao('28282828-1111-2222-3333-444444444444',p,'Venda interna','Composição teste');
+ b:=false;begin perform public.erp_compor_venda_fiscal(k,0,0,0,0,'[{"meio":"Pix","valor":59.99}]','Total errado');exception when others then b:=true;end;
+ if not b then raise exception 'Composição divergente aceita';end if;
+ b:=false;begin perform public.erp_compor_venda_fiscal(k,0.02,0.03,0,1,'[{"meio":"Pix","valor":60.99}]','Troco Pix');exception when others then b:=true;end;
+ if not b then raise exception 'Troco sem dinheiro aceito';end if;
+ b:=false;begin perform public.erp_compor_venda_fiscal(k,0.02,0.03,0,0,'[{"meio":"Pix","valor":59.98}]','Pagamento divergente');exception when others then b:=true;end;
+ if not b then raise exception 'Pagamento divergente aceito';end if;
+ c:=public.erp_compor_venda_fiscal(k,0.02,0.03,0,0.01,'[{"meio":"Pix","valor":30},{"meio":"Dinheiro","valor":30}]','Composição válida');
+ select itens into lin from public.erp_composicoes_fiscais where id=c;
+ if not exists(select 1 from public.erp_composicoes_fiscais where id=c and bruto=60 and total_comercial=59.99 and troco=0.01) then raise exception 'Composição incorreta';end if;
+ if (select sum((a->>'frete')::numeric) from jsonb_array_elements(lin) a)<>0.02 or (select sum((a->>'desconto')::numeric) from jsonb_array_elements(lin) a)<>0.03 or (select sum((a->>'total_comercial')::numeric) from jsonb_array_elements(lin) a)<>59.99 then raise exception 'Rateio não fecha';end if;
+ t:=public.erp_registrar_memoria_tributaria(c,i,'ICMS','Base × alíquota',10,7.123456,null,'Parâmetros fictícios');
+ if not exists(select 1 from public.erp_memorias_tributarias where id=t and valor=0.71) then raise exception 'Cálculo aritmético incorreto';end if;
+ perform public.erp_registrar_memoria_tributaria(c,i,'ICMS','Não aplicável informado',null,null,null,'Revisão fictícia');
+ if (select count(*) from public.erp_memorias_tributarias where composicao_id=c and item_id=i and tributo='ICMS')<>2 then raise exception 'Histórico perdido';end if;
+ b:=false;begin perform public.erp_registrar_memoria_tributaria(c,'24242424-1111-2222-3333-444444444444','CBS','Valor informado',null,null,1,'Item externo');exception when others then b:=true;end;
+ if not b then raise exception 'Item de outra composição aceito';end if;
+ b:=false;begin perform public.erp_registrar_memoria_tributaria(c,i,'CBS','Não aplicável informado',null,null,0,'Valor indevido');exception when others then b:=true;end;
+ if not b then raise exception 'Não aplicável virou zero';end if;
+ if (select count(*) from public.financeiro_movimentos)<>movs then raise exception 'Memória fiscal alterou caixa';end if;
+end $$;
+select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
+do $$declare b boolean:=false;begin
+ if exists(select 1 from public.erp_composicoes_fiscais) or exists(select 1 from public.erp_memorias_tributarias) then raise exception 'Composição exposta';end if;
+ begin perform public.erp_compor_venda_fiscal(null,0,0,0,0,'[]','Sem acesso');exception when others then b:=true;end;
+ if not b then raise exception 'Não admin criou composição';end if;
+end $$;
+reset role;
