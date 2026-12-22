@@ -659,3 +659,61 @@ do $$declare b boolean:=false;begin
  if not b then raise exception 'Não admin criou composição';end if;
 end $$;
 reset role;
+
+-- Provider-neutral TEST workflow; no live calls or fiscal documents.
+\ir ../migrations/20261222150000_erp_homologacao_fiscal.sql
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+do $$declare p uuid;k uuid;c uuid;s uuid;reg uuid;it jsonb;tax text;b boolean;movs bigint; docs bigint;dt date:=(now() at time zone 'America/Sao_Paulo')::date; x text:=
+'<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe Id="NFe42260111111111000111650010000000011000000005"><ide><mod>65</mod><serie>1</serie><nNF>1</nNF><tpAmb>2</tpAmb></ide><emit><CNPJ>11111111000111</CNPJ></emit><total><ICMSTot><vNF>59.99</vNF></ICMSTot></total></infNFe></NFe><protNFe><infProt><tpAmb>2</tpAmb><chNFe>42260111111111000111650010000000011000000005</chNFe><nProt>123456789012399</nProt><cStat>100</cStat></infProt></protNFe></nfeProc>';
+begin
+ select count(*) into movs from public.financeiro_movimentos;
+ select count(*) into docs from public.erp_documentos_fiscais;
+ select id into c from public.erp_composicoes_fiscais where rascunho_id='28282828-1111-2222-3333-444444444444' order by created_at desc limit 1;
+ s:=public.erp_preparar_homologacao(c,59.99,'Dados ainda incompletos');
+ if not exists(select 1 from public.erp_solicitacoes_homologacao where id=s and status='Com pendências' and cardinality(pendencias)>0 and pacote->>'tipo'='PACOTE_INTERNO_HOMOLOGACAO_SEM_VALOR_FISCAL') then raise exception 'Pendências não preservadas';end if;
+ b:=false;begin perform public.erp_registrar_etapa_homologacao(s,'Envio externo informado','Bloqueado','teste-1',null);exception when others then b:=true;end;
+ if not b then raise exception 'Envio com pendências registrado';end if;
+ perform public.erp_registrar_etapa_homologacao(s,'Arquivada','Revisar dados',null,null);
+ select id into p from public.erp_perfis_emissor where emitente_id='18181818-1111-2222-3333-444444444444' and modelo='65' and desativado_em is null;
+ select id into reg from public.erp_emitente_regimes where emitente_id='18181818-1111-2222-3333-444444444444' and vigencia<=dt order by vigencia desc limit 1;
+ insert into public.erp_classificacao_produtos(emitente_regime_id,produto_id,operacao,ncm,cfop,origem,cst_csosn,vigencia,revisao_informada)
+ select reg,v.id,'Venda interna','00000000','5102','0','102',dt,'Apenas fixture sintética'
+ from public.produtos v where v.id in('12345678-1234-1234-1234-123456789012','22222222-3333-4444-5555-666666666666','33333333-4444-5555-6666-777777777777');
+ k:=public.erp_prevalidar_emissao('28282828-1111-2222-3333-444444444444',p,'Venda interna','Revisão de teste');
+ c:=public.erp_compor_venda_fiscal(k,0.02,0.03,0,0.01,'[{"meio":"Pix","valor":30},{"meio":"Dinheiro","valor":30}]','Composição teste');
+ for it in select value from jsonb_array_elements((select itens from public.erp_composicoes_fiscais where id=c)) loop
+  foreach tax in array array['ICMS','ICMS-ST','FCP','IPI','PIS','COFINS','IBS estadual','IBS municipal','CBS','IS'] loop
+   perform public.erp_registrar_memoria_tributaria(c,(it->>'item_id')::uuid,tax,'Não aplicável informado',null,null,null,'Somente teste sintético');
+  end loop;
+ end loop;
+ s:=public.erp_preparar_homologacao(c,59.99,'Revisão sintética completa');
+ if not exists(select 1 from public.erp_solicitacoes_homologacao where id=s and status='Preparada localmente' and cardinality(pendencias)=0 and jsonb_array_length(pacote->'memorias_tributarias')=30) then raise exception 'Pacote completo incorreto';end if;
+ b:=false;begin perform public.erp_preparar_homologacao(c,59.99,'Duplicado');exception when unique_violation then b:=true;end;
+ if not b then raise exception 'Solicitação ativa duplicada';end if;
+ perform public.erp_registrar_etapa_homologacao(s,'Envio externo informado','Teste informado','sandbox-ref-1',null);
+ perform public.erp_registrar_etapa_homologacao(s,'Resultado incerto','Timeout simulado',null,null);
+ b:=false;begin perform public.erp_registrar_etapa_homologacao(s,'Envio externo informado','Reenvio automático','sandbox-ref-2',null);exception when others then b:=true;end;
+ if not b then raise exception 'Reenvio em estado incerto permitido';end if;
+ b:=false;begin perform public.erp_registrar_etapa_homologacao(s,'Arquivada','Ocultar estado incerto',null,null);exception when others then b:=true;end;
+ if not b then raise exception 'Resultado incerto arquivado';end if;
+ b:=false;begin perform public.erp_registrar_etapa_homologacao(s,'Rejeição informada','Autorização disfarçada',null,'100');exception when others then b:=true;end;
+ if not b then raise exception 'Autorização informada como rejeição';end if;
+ perform public.erp_registrar_etapa_homologacao(s,'Rejeição informada','Rejeição sintética',null,'999');
+ s:=public.erp_preparar_homologacao(c,59.99,'Novo teste após retorno');
+ perform public.erp_registrar_etapa_homologacao(s,'Envio externo informado','Teste informado','sandbox-ref-2',null);
+ b:=false;begin perform public.erp_registrar_xml_homologacao(s,replace(x,'<tpAmb>2</tpAmb>','<tpAmb>1</tpAmb>'),'Produção');exception when others then b:=true;end;
+ if not b then raise exception 'XML produção aceito';end if;
+ b:=false;begin perform public.erp_registrar_xml_homologacao(s,replace(x,'59.99','60.00'),'Total divergente');exception when others then b:=true;end;
+ if not b then raise exception 'Valor de XML divergente aceito';end if;
+ perform public.erp_registrar_xml_homologacao(s,x,'XML de teste sintético');
+ if not exists(select 1 from public.erp_solicitacoes_homologacao where id=s and status='Autorização de teste informada' and protocolo_teste='123456789012399') then raise exception 'Evidência de teste não registrada';end if;
+ if (select count(*) from public.financeiro_movimentos)<>movs or (select count(*) from public.erp_documentos_fiscais)<>docs then raise exception 'Teste alterou caixa ou documentos oficiais';end if;
+end $$;
+select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
+do $$declare b boolean:=false;begin
+ if exists(select 1 from public.erp_solicitacoes_homologacao) or exists(select 1 from public.erp_homologacao_historico) then raise exception 'Homologação exposta';end if;
+ begin perform public.erp_preparar_homologacao(null,0,'Sem acesso');exception when others then b:=true;end;
+ if not b then raise exception 'Não admin criou teste';end if;
+end $$;
+reset role;
