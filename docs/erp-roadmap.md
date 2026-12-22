@@ -151,3 +151,8 @@ A operação existente é a fonte dos dados de pedidos, clientes, fichas técnic
 - Arquiva a fotografia de custo de compra ou lote incorreta, com motivo e referência, sem editar notas, transferir dinheiro ou alterar estoque físico. O mesmo item/lote pode ser recusteado com uma nova fotografia ativa.
 - Exige competência aberta, bloqueia entradas físicas, lotes consumidores, CMV, rateios ou inventários valorizados potencialmente dependentes ativos. A retificação não reescreve outros custos históricos: se a retirada deslocar centavos alocados a outros lotes, revise os consumos posteriores primeiro.
 - Novas entradas, CMV manual/assistido, rateios, estoque valorizado e agregações de produção usam somente registros ativos; histórico permanece disponível.
+
+### Ajuste físico auditado de produtos acabados
+- Contagem por lote de cozinha ou SKU de loja, com versão das linhas na prévia e no registro. Alteração posterior, mesmo com saldo final idêntico, invalida a aplicação. Inventários antigos sem versão exigem nova contagem.
+- Aplicação separada no mesmo dia, admin-only e atômica. Na cozinha, valida o total de lotes contra o saldo consolidado e atualiza ambos, com log nativo por ajuste. Aumento só até a quantidade inicial não transferida e sem aumentar lote vencido; unidades sem lote conhecido usam entrada existente, não custo fictício.
+- Na loja, somente coluna de estoque por tamanho válida com controle ativo. Não altera preço, ativação, outros tamanhos, pedido, transferência, produção ou movimentação financeira. Histórico aplicado é imutável; correção exige nova contagem.

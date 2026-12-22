@@ -880,3 +880,86 @@ do $$declare x boolean:=false;begin
  if not x then raise exception 'Não admin retificou custo';end if;
 end $$;
 reset role;
+
+-- Mirror the two real kitchen stock representations and existing native audit.
+alter table public.produtos add column updated_at timestamptz default now();
+create table public.cozinha_estoque_marmitas(produto_id uuid primary key,estoque_200g integer not null default 0,estoque_300g integer not null default 0,estoque_400g integer not null default 0,updated_at timestamptz not null default now(),updated_by uuid,check(estoque_200g>=0 and estoque_300g>=0 and estoque_400g>=0));
+create table public.cozinha_ajustes_estoque_marmitas(id uuid primary key default gen_random_uuid(),produto_id uuid not null,tamanho text not null,quantidade_anterior integer not null check(quantidade_anterior>=0),quantidade_nova integer not null check(quantidade_nova>=0),observacao text,ajustado_por uuid,created_at timestamptz not null default now());
+insert into public.produtos(id,nome,tipo_produto,ativo,controle_estoque,estoque_200g,estoque_300g,estoque_400g) values('38383838-1111-2222-3333-444444444444','Marmita ajuste','marmita',true,true,4,7,6);
+insert into public.cozinha_estoque_marmitas(produto_id,estoque_300g) values('38383838-1111-2222-3333-444444444444',7);
+insert into public.cozinha_lotes_producao(id,quantidade_inicial,data_fabricacao,produto_id,tamanho,lote_codigo,data_validade,quantidade_disponivel) values
+ ('39393939-1111-2222-3333-444444444444',8,(now() at time zone 'America/Sao_Paulo')::date,'38383838-1111-2222-3333-444444444444','300','EST-A',(now() at time zone 'America/Sao_Paulo')::date+30,3),
+ ('40404040-1111-2222-3333-444444444444',5,(now() at time zone 'America/Sao_Paulo')::date,'38383838-1111-2222-3333-444444444444','300','EST-B',(now() at time zone 'America/Sao_Paulo')::date+30,4),
+ ('41414141-1111-2222-3333-444444444444',2,(now() at time zone 'America/Sao_Paulo')::date,'38383838-1111-2222-3333-444444444444','300','EST-ZERO',(now() at time zone 'America/Sao_Paulo')::date+30,0);
+insert into public.cozinha_transferencias_estoque values('42424242-1111-2222-3333-444444444444','38383838-1111-2222-3333-444444444444','300',now());
+insert into public.cozinha_transferencia_lotes values('42424242-1111-2222-3333-444444444444','39393939-1111-2222-3333-444444444444',4);
+\ir ../migrations/20261222170000_erp_ajustes_produtos.sql
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+do $$declare q jsonb;a jsonb;b jsonb;z jsonb;inv uuid;rar uuid;bloq boolean;begin
+ q:=public.erp_previa_inventario('Lotes cozinha');
+ select x into a from jsonb_array_elements(q) x where x->>'id'='39393939-1111-2222-3333-444444444444';
+ select x into b from jsonb_array_elements(q) x where x->>'id'='40404040-1111-2222-3333-444444444444';
+ select x into z from jsonb_array_elements(q) x where x->>'id'='41414141-1111-2222-3333-444444444444';
+ if a->>'versao_origem' is null or b->>'versao_origem' is null or z->>'versao_origem' is null then raise exception 'Prévia sem versão ou lote recuperável ausente';end if;
+ bloq:=false;begin perform public.erp_registrar_inventario('Lotes cozinha',jsonb_build_array(jsonb_build_object('id',a->>'id','quantidade_sistema',3,'contagem',4,'referencia','Teste versão','versao_origem','obsoleta')),'Prévia antiga');exception when others then bloq:=true;end;
+ if not bloq then raise exception 'Prévia desatualizada aceita';end if;
+ inv:=public.erp_registrar_inventario('Lotes cozinha',jsonb_build_array(jsonb_build_object('id',a->>'id','quantidade_sistema',3,'contagem',5,'referencia','Excesso','versao_origem',a->>'versao_origem'),jsonb_build_object('id',b->>'id','quantidade_sistema',4,'contagem',1,'referencia','Contado','versao_origem',b->>'versao_origem')),'Contagem acima da produção');
+ bloq:=false;begin perform public.erp_aplicar_ajuste_produtos(inv,'Não transferido insuficiente');exception when others then bloq:=true;end;
+ if not bloq then raise exception 'Aumento ressuscitou estoque transferido';end if;
+ if exists(select 1 from public.erp_ajustes_inventario where inventario_id=inv) then raise exception 'Ajuste parcial executado';end if;
+ perform public.erp_estornar_inventario(inv,'Nova conferência');
+ inv:=public.erp_registrar_inventario('Lotes cozinha',jsonb_build_array(jsonb_build_object('id',a->>'id','quantidade_sistema',3,'contagem',4,'referencia','Contado','versao_origem',a->>'versao_origem'),jsonb_build_object('id',b->>'id','quantidade_sistema',4,'contagem',1,'referencia','Contado','versao_origem',b->>'versao_origem'),jsonb_build_object('id',z->>'id','quantidade_sistema',0,'contagem',1,'referencia','Unidade encontrada','versao_origem',z->>'versao_origem')),'Contagem conferida');
+ rar:=public.erp_aplicar_ajuste_produtos(inv,'Correção física');
+ if (select count(*) from public.erp_ajustes_produtos_itens where ajuste_id=rar)<>3 or (select sum(diferenca) from public.erp_ajustes_produtos_itens where ajuste_id=rar)<>-1 then raise exception 'Auditoria dos lotes incompleta';end if;
+ bloq:=false;begin perform public.erp_aplicar_ajuste_produtos(inv,'Repetição');exception when others then bloq:=true;end;
+ if not bloq then raise exception 'Dupla aplicação';end if;
+ bloq:=false;begin perform public.erp_estornar_inventario(inv,'Apagar histórico');exception when others then bloq:=true;end;
+ if not bloq then raise exception 'Inventário aplicado estornado';end if;
+ -- Clear only the prior test snapshot, which predates product-version capture.
+ select id into inv from public.erp_inventarios where escopo='Loja' and estornado_em is null and aplicado_em is null;
+ if inv is not null then
+  bloq:=false;begin perform public.erp_aplicar_ajuste_produtos(inv,'Snapshot anterior');exception when others then bloq:=true;end;
+  if not bloq then raise exception 'Inventário legado sem versão aplicado';end if;
+  perform public.erp_estornar_inventario(inv,'Nova contagem');
+ end if;
+ q:=public.erp_previa_inventario('Loja');
+ select x into a from jsonb_array_elements(q) x where x->>'id'=md5('38383838-1111-2222-3333-444444444444:estoque_200g')::uuid::text;
+ select x into b from jsonb_array_elements(q) x where x->>'id'=md5('38383838-1111-2222-3333-444444444444:estoque_300g')::uuid::text;
+ inv:=public.erp_registrar_inventario('Loja',jsonb_build_array(jsonb_build_object('id',a->>'id','quantidade_sistema',4,'contagem',0,'referencia','Contado','versao_origem',a->>'versao_origem'),jsonb_build_object('id',b->>'id','quantidade_sistema',7,'contagem',9,'referencia','Contado','versao_origem',b->>'versao_origem')),'Contagem loja');
+ perform set_config('test.inv_produtos',inv::text,false);
+end $$;
+reset role;
+do $$begin
+ if (select estoque_300g from public.cozinha_estoque_marmitas where produto_id='38383838-1111-2222-3333-444444444444')<>6 or (select sum(quantidade_disponivel) from public.cozinha_lotes_producao where produto_id='38383838-1111-2222-3333-444444444444')<>6 then raise exception 'Lotes e consolidado divergentes';end if;
+ if (select count(*) from public.cozinha_ajustes_estoque_marmitas)<>3 or (select sum(quantidade_inicial) from public.cozinha_lotes_producao where produto_id='38383838-1111-2222-3333-444444444444')<>15 or (select sum(quantidade) from public.cozinha_transferencia_lotes where transferencia_id='42424242-1111-2222-3333-444444444444')<>4 then raise exception 'Histórico de produção ou transferência alterado';end if;
+ if (select estoque_300g from public.produtos where id='38383838-1111-2222-3333-444444444444')<>7 then raise exception 'Ajuste da cozinha alterou loja';end if;
+end $$;
+-- Simulate a sale and replenishment to exactly the original balance: row version
+-- must still invalidate the count, even if quantity is unchanged.
+update public.produtos set estoque_300g=6 where id='38383838-1111-2222-3333-444444444444';
+update public.produtos set estoque_300g=7 where id='38383838-1111-2222-3333-444444444444';
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+do $$declare inv uuid:=current_setting('test.inv_produtos')::uuid; a jsonb;b jsonb;q jsonb;rar uuid;bloq boolean:=false;begin
+ begin perform public.erp_aplicar_ajuste_produtos(inv,'Saldo voltou à quantidade original');exception when others then bloq:=true;end;
+ if not bloq or exists(select 1 from public.erp_ajustes_inventario where inventario_id=inv) then raise exception 'Movimento posterior não detectado';end if;
+ perform public.erp_estornar_inventario(inv,'Recontagem');
+ q:=public.erp_previa_inventario('Loja');
+ select x into a from jsonb_array_elements(q) x where x->>'id'=md5('38383838-1111-2222-3333-444444444444:estoque_200g')::uuid::text;
+ select x into b from jsonb_array_elements(q) x where x->>'id'=md5('38383838-1111-2222-3333-444444444444:estoque_300g')::uuid::text;
+ inv:=public.erp_registrar_inventario('Loja',jsonb_build_array(jsonb_build_object('id',a->>'id','quantidade_sistema',4,'contagem',0,'referencia','Contado','versao_origem',a->>'versao_origem'),jsonb_build_object('id',b->>'id','quantidade_sistema',7,'contagem',9,'referencia','Contado','versao_origem',b->>'versao_origem')),'Contagem loja revisada');
+ rar:=public.erp_aplicar_ajuste_produtos(inv,'Ajuste de SKUs');
+ if (select count(*) from public.erp_ajustes_produtos_itens where ajuste_id=rar and lote_id is null)<>2 then raise exception 'Auditoria da loja incompleta';end if;
+end $$;
+select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
+do $$declare bloq boolean:=false;begin
+ if exists(select 1 from public.erp_ajustes_produtos_itens) then raise exception 'Ajustes expostos';end if;
+ begin perform public.erp_aplicar_ajuste_produtos(null,'Sem autorização');exception when others then bloq:=true;end;
+ if not bloq then raise exception 'Não admin ajustou produtos';end if;
+end $$;
+reset role;
+do $$begin
+ if not exists(select 1 from public.produtos where id='38383838-1111-2222-3333-444444444444' and estoque_200g=0 and estoque_300g=9 and estoque_400g=6 and ativo and controle_estoque) then raise exception 'Ajuste de SKU alterou produto ou variante indevida';end if;
+ if (select estoque_300g from public.cozinha_estoque_marmitas where produto_id='38383838-1111-2222-3333-444444444444')<>6 then raise exception 'Ajuste de loja alterou cozinha';end if;
+end $$;
