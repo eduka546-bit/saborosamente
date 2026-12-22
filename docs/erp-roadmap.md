@@ -74,3 +74,7 @@ A operação existente é a fonte dos dados de pedidos, clientes, fichas técnic
 ## Orçamento e ponto de equilíbrio
 - Metas mensais de receitas/despesas por categoria e centro, revisão auditada e bloqueio em mês fechado; compara com lançamentos registrados por competência e mostra valores sem meta.
 - Simulador de ponto de equilíbrio e meta de resultado com preço líquido, custo variável e despesas fixas explicitamente confirmados; pode copiar fixos registrados, não presume custo completo, não é resultado realizado.
+
+## CMV assistido e consultas delegadas
+- Sugestão transacional de vínculo de CMV por pedido entregue: produto, peso explícito na observação, lote custeado e transferências registradas antes da venda; ordem por validade, saldo desconta alocações anteriores. Não inventa lote se não houver transferência; pendências aparecem separadas. Confirmação explícita e revalidação da proposta no servidor. A gramatura conhecida também protege novos vínculos manuais. Não executa baixa física ou inferência histórica automática.
+- Portal de consulta de produção agregada, estoque físico e vendas agregadas, acesso individual apenas para contas com papéis existentes de cozinha/custos e autorização específica. Verificação de função e autorização a cada RPC, revogação auditada, cliente comum não elegível. Dados financeiros detalhados, pessoal, fiscal e edição continuam admin-only. Não altera as permissões atuais dos administradores nem concede acesso automaticamente.

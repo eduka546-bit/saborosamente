@@ -231,3 +231,64 @@ do $$declare a uuid; b uuid; f uuid; bloqueado boolean;begin
  perform public.erp_reabrir_mes(f,'Fim do teste');
 end $$;
 reset role;
+-- Assisted CMV only for documented transferred quantities and explicit weights.
+alter table public.pedido_itens add column observacao text;
+alter table public.cozinha_lotes_producao add column tamanho text,add column lote_codigo text,add column data_validade date;
+update public.cozinha_lotes_producao set tamanho='300',lote_codigo='LOTE-TESTE',data_validade='2026-03-01';
+create table public.cozinha_transferencias_estoque(id uuid primary key,produto_id uuid,tamanho text,created_at timestamptz);
+create table public.cozinha_transferencia_lotes(transferencia_id uuid,lote_id uuid,quantidade integer);
+insert into public.pedidos(id,status,valor_total,total,metodo_pagamento,created_at) values('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','entregue',60,60,'Pix','2026-01-06 12:00:00+00');
+insert into public.pedido_itens(id,pedido_id,produto_id,quantidade,preco_unitario,nome_item,observacao) values('aaaaaaaa-bbbb-cccc-dddd-ffffffffffff','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','12345678-1234-1234-1234-123456789012',3,20,'Marmita teste','Peso: 300g');
+\ir ../migrations/20261221213000_erp_cmv_assistido.sql
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+do $$declare p jsonb;begin
+ p:=public.erp_previa_cmv_assistido('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
+ if jsonb_array_length(p->'alocacoes')<>0 or jsonb_array_length(p->'pendencias')<>1 then raise exception 'Sem transferência ainda sugeriu custo';end if;
+end $$;
+reset role;
+insert into public.cozinha_transferencias_estoque values('aaaaaaaa-aaaa-bbbb-bbbb-cccccccccccc','12345678-1234-1234-1234-123456789012','300','2026-01-04 10:00:00+00');
+insert into public.cozinha_transferencia_lotes values('aaaaaaaa-aaaa-bbbb-bbbb-cccccccccccc','cccccccc-cccc-cccc-cccc-cccccccccccc',5);
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+do $$declare p jsonb; n integer; bloqueado boolean;begin
+ p:=public.erp_previa_cmv_assistido('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
+ -- Three units from this lot were previously linked, leaving only two transferred.
+ if (p->'alocacoes'->0->>'quantidade')::int<>2 or (p->'pendencias'->0->>'restante')::int<>1 then raise exception 'Saldo de transferência incorreto: %',p;end if;
+ n:=public.erp_confirmar_cmv_assistido('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',p,'Conferência de lote');
+ if n<>2 then raise exception 'Confirmação incorreta';end if;
+ bloqueado:=false;
+ begin perform public.erp_confirmar_cmv_assistido('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',p,'Proposta anterior');exception when others then bloqueado:=true;end;
+ if not bloqueado then raise exception 'Proposta desatualizada foi aceita';end if;
+end $$;
+reset role;
+-- Scoped consultation: non-admin with eligible role and explicit grant, no raw ERP access.
+create table auth.users(id uuid primary key,email text);
+create table public.user_roles(user_id uuid,role public.app_role);
+alter type public.app_role add value if not exists 'cozinha';
+alter type public.app_role add value if not exists 'custos';
+insert into auth.users values('22222222-2222-2222-2222-222222222222','fixture@example.invalid'),('33333333-3333-3333-3333-333333333333','customer@example.invalid');
+insert into public.user_roles values('22222222-2222-2222-2222-222222222222','cozinha');
+alter table public.cozinha_estoque add column ingrediente text;
+update public.cozinha_estoque set ingrediente='Arroz';
+\ir ../migrations/20261221220000_erp_consultas_permissoes.sql
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+do $$declare b boolean:=false;begin
+ perform public.erp_definir_permissao_consulta('22222222-2222-2222-2222-222222222222','Estoque',true,'Consulta autorizada');
+ begin perform public.erp_definir_permissao_consulta('33333333-3333-3333-3333-333333333333','Vendas',true,'Cliente');exception when others then b:=true;end;
+ if not b then raise exception 'Cliente sem função recebeu acesso';end if;
+end $$;
+select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
+do $$declare b boolean:=false;begin
+ if public.erp_minhas_consultas()<>array['Estoque'] then raise exception 'Escopo incorreto';end if;
+ if (public.erp_consulta_resumo('Estoque','2026-01-01')->>'ingredientes')::int<>1 then raise exception 'Consulta incorreta';end if;
+ begin perform public.erp_consulta_resumo('Vendas','2026-01-01');exception when others then b:=true;end;
+ if not b then raise exception 'Acesso não autorizado';end if;
+ if exists(select 1 from public.erp_permissoes_consulta) then raise exception 'RLS de permissões violada';end if;
+end $$;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+select public.erp_definir_permissao_consulta('22222222-2222-2222-2222-222222222222','Estoque',false,'Revogação');
+select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
+do $$begin if cardinality(public.erp_minhas_consultas())<>0 then raise exception 'Revogação não aplicada';end if;end $$;
+reset role;
