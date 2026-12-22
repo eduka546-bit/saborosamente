@@ -136,3 +136,8 @@ A operação existente é a fonte dos dados de pedidos, clientes, fichas técnic
 - Estados auditados de preparação, envio externo informado, processamento, rejeição informada, resultado incerto, arquivamento de preparações/rejeições e evidência de autorização de teste. Bloqueia solicitação pendente duplicada, reenvio em estado incerto e referências externas reutilizadas. Alterações nas memórias após preparação exigem novo pacote.
 - XML processado de homologação externo: conferência estrutural de tpAmb=2, CNPJ, modelo, série planejada, chave/dígito, protocolo/status informado e vNF revisado. Sem validação de assinatura, consulta online, identidade integral dos itens ou autenticação do integrador. Não importa o documento para produção, não cria conta, não baixa estoque, nem declara autorização oficial.
 - Próximo bloqueio real: escolha/contratação de integrador habilitado e contrato de API/documentação, credenciais em cofre, validação do XML/XSD e testes com retorno autenticado. Em SC, para NFC-e confirme vínculo com desenvolvedor PAF credenciado conforme Ato DIAT 54/2026 e portal SEF/SC. Não usar pacote interno como payload de API.
+
+### Retificação de baixas financeiras
+- Corrige apenas registro incorreto, individualmente ou por repasse completo; não devolve dinheiro nem altera o pedido.
+- Exige referência, motivo, ausência de conciliação ativa ou estorno e períodos abertos. Preserva snapshots, cancela taxas antigas, reabre parcelas e permite nova liquidação com o comprovante correto.
+- Repasse histórico permanece para auditoria, separado de um novo repasse ativo; privilégios impedem alteração direta dos vínculos e movimentos de recebíveis.

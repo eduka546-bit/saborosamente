@@ -717,3 +717,48 @@ do $$declare b boolean:=false;begin
  if not b then raise exception 'Não admin criou teste';end if;
 end $$;
 reset role;
+
+\ir ../migrations/20261222153000_erp_retificacao_liquidacao.sql
+insert into public.pedidos(id,status,valor_total,total,metodo_pagamento,created_at) values
+ ('29292929-1111-2222-3333-444444444444','entregue',50,50,'Cartão Crédito',now());
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+do $$declare a uuid;b uuid;ma uuid;mb uuid;tax uuid;rep uuid;novo uuid;ret uuid;e uuid;x boolean;dt date:=(now() at time zone 'America/Sao_Paulo')::date;begin
+ select id,movimento_id,taxa_movimento_id into a,ma,tax from public.erp_recebiveis_vendas where pedido_id='16161616-1111-2222-3333-444444444444';
+ select id,movimento_id into b,mb from public.erp_recebiveis_vendas where pedido_id='17171717-1111-2222-3333-444444444444';
+ select id,extrato_id into rep,e from public.erp_repasses_adquirentes where referencia='REP-1';
+ x:=false;begin perform public.erp_retificar_liquidacao(a,null,'Teste individual','Parcela agrupada');exception when others then x:=true;end;
+ if not x then raise exception 'Retificação parcial de repasse aceita';end if;
+ perform public.erp_conciliar_extrato(e,array[ma,mb,tax]);
+ x:=false;begin perform public.erp_retificar_liquidacao(null,rep,'Teste conciliado','Conciliação ativa');exception when others then x:=true;end;
+ if not x then raise exception 'Repasse conciliado retificado';end if;
+ perform public.erp_desfazer_conciliacao(e,'Revisão de taxas');
+ ret:=public.erp_retificar_liquidacao(null,rep,'Comprovante corrigido','Rateio incorreto');
+ if (select count(*) from public.financeiro_movimentos where id in(ma,mb) and status='Pendente' and conta_id is null and liquidacao is null)<>2 then raise exception 'Parcelas não reabertas';end if;
+ if not exists(select 1 from public.financeiro_movimentos where id=tax and status='Cancelado' and conta_id is null) then raise exception 'Taxa antiga não cancelada';end if;
+ if (select count(*) from public.erp_retificacao_liquidacao_itens where retificacao_id=ret)<>2 or (select count(*) from public.erp_repasse_itens where repasse_id=rep and retificacao_id=ret)<>2 then raise exception 'Histórico incompleto';end if;
+ novo:=public.erp_liquidar_repasse_adquirente(e,'Operadora teste','REP-1','Comprovante corrigido',jsonb_build_array(jsonb_build_object('recebivel_id',a,'taxa',6),jsonb_build_object('recebivel_id',b,'taxa',1)));
+ if novo=rep or (select count(*) from public.erp_repasses_adquirentes where extrato_id=e and retificacao_id is null)<>1 then raise exception 'Repasse corrigido incorreto';end if;
+ x:=false;begin update public.financeiro_movimentos set observacao='Apagar histórico' where id=tax;exception when others then x:=true;end;
+ if not x then raise exception 'Taxa histórica alterada';end if;
+ perform public.erp_gerar_recebiveis_venda('29292929-1111-2222-3333-444444444444',jsonb_build_array(jsonb_build_object('valor',50,'vencimento',dt)));
+ select id,movimento_id into a,ma from public.erp_recebiveis_vendas where pedido_id='29292929-1111-2222-3333-444444444444';
+ x:=false;begin update public.financeiro_movimentos set status='Liquidado',conta_id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',liquidacao=dt where id=ma;exception when others then x:=true;end;
+ if not x then raise exception 'Liquidação direta aceita';end if;
+ perform public.erp_liquidar_recebivel(a,'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',dt,2);
+ select taxa_movimento_id into tax from public.erp_recebiveis_vendas where id=a;
+ ret:=public.erp_retificar_liquidacao(a,null,'Comprovante individual','Taxa incorreta');
+ if not exists(select 1 from public.financeiro_movimentos where id=ma and status='Pendente') or not exists(select 1 from public.financeiro_movimentos where id=tax and status='Cancelado') then raise exception 'Retificação individual falhou';end if;
+ x:=false;begin perform public.erp_retificar_liquidacao(a,null,'Duplicado','Já pendente');exception when others then x:=true;end;
+ if not x then raise exception 'Retificação duplicada aceita';end if;
+ perform public.erp_liquidar_recebivel(a,'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',dt,0);
+ perform public.erp_retificar_liquidacao(a,null,'Nova revisão','Taxa zero');
+ if (select count(*) from public.erp_retificacao_liquidacao_itens where recebivel_id=a)<>2 then raise exception 'Histórico individual não preservado';end if;
+end $$;
+select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
+do $$declare x boolean:=false;begin
+ if exists(select 1 from public.erp_retificacoes_liquidacao) or exists(select 1 from public.erp_retificacao_liquidacao_itens) then raise exception 'Histórico exposto';end if;
+ begin perform public.erp_retificar_liquidacao(null,null,'Teste','Sem permissão');exception when others then x:=true;end;
+ if not x then raise exception 'Não admin retificou';end if;
+end $$;
+reset role;

@@ -1,3 +1,4 @@
+import {ErpRetificacoes} from "@/components/admin/ErpRetificacoes";
 import {ErpHomologacao} from "@/components/admin/ErpHomologacao";
 import {ErpComposicaoFiscal} from "@/components/admin/ErpComposicaoFiscal";
 import {ErpEmissor} from "@/components/admin/ErpEmissor";
@@ -35,10 +36,10 @@ const primary="rounded-lg bg-[#086e45] px-4 py-2 text-sm font-semibold text-whit
 const secondary="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium";
 const panel="rounded-xl border border-gray-200 bg-white p-4 md:p-5";
 const categories=categoriasFinanceiras;
-const tabs=["Visão geral","Lançamentos","Recebíveis","Estornos","Contas","Conciliação","Adquirentes","Taxas","Fornecedores","Fiscal","Conferência fiscal","Eventos fiscais","Emissor fiscal","Composição fiscal","Homologação fiscal","Compras e custos","Produção e estoque","Entradas de estoque","Inventário","CMV e DRE","Fechamento","Projeção","Rateios","Patrimônio","Pessoal","Permissões","Orçamento","Rentabilidade","Recorrências","Config. fiscal"] as const;
+const tabs=["Visão geral","Lançamentos","Recebíveis","Estornos","Retificações","Contas","Conciliação","Adquirentes","Taxas","Fornecedores","Fiscal","Conferência fiscal","Eventos fiscais","Emissor fiscal","Composição fiscal","Homologação fiscal","Compras e custos","Produção e estoque","Entradas de estoque","Inventário","CMV e DRE","Fechamento","Projeção","Rateios","Patrimônio","Pessoal","Permissões","Orçamento","Rentabilidade","Recorrências","Config. fiscal"] as const;
 type Tab=typeof tabs[number];
 const grupos:{nome:string;abas:Tab[]}[]=[
- {nome:"Financeiro",abas:["Visão geral","Lançamentos","Recebíveis","Estornos","Contas","Conciliação","Adquirentes","Taxas","Recorrências","Projeção"]},
+ {nome:"Financeiro",abas:["Visão geral","Lançamentos","Recebíveis","Estornos","Retificações","Contas","Conciliação","Adquirentes","Taxas","Recorrências","Projeção"]},
  {nome:"Compras e produção",abas:["Fornecedores","Compras e custos","Entradas de estoque","Inventário","Produção e estoque","Rateios"]},
  {nome:"Gestão",abas:["CMV e DRE","Rentabilidade","Orçamento","Fechamento"]},
  {nome:"Fiscal",abas:["Fiscal","Conferência fiscal","Eventos fiscais","Emissor fiscal","Composição fiscal","Homologação fiscal","Config. fiscal"]},
@@ -129,6 +130,7 @@ function Financeiro(){
     {tab==="Pessoal"&&<ErpPessoal movs={movs}/>}
     {tab==="Orçamento"&&<ErpOrcamento movs={movs}/>}
     {tab==="Permissões"&&<ErpPermissoes/>}
+    {tab==="Retificações"&&<ErpRetificacoes contas={contas} movs={movs}/>}
     {tab==="Estornos"&&<ErpEstornos contas={contas} movs={movs}/>}
     {tab==="Inventário"&&<ErpInventario/>}
     {tab==="Recebíveis"&&<ErpRecebiveis contas={contas} movs={movs}/>}
