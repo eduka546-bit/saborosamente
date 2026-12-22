@@ -30,7 +30,7 @@ export function parseOfx(text:string):RegistroExtrato[]{
   return {referencia:get(b[1],"FITID"),data:date(dt.slice(0,4)+"-"+dt.slice(4,6)+"-"+dt.slice(6,8)),descricao:[get(b[1],"NAME"),get(b[1],"MEMO")].filter(Boolean).join(" – ")||"Transação bancária",valor:money(get(b[1],"TRNAMT"))};
  }));
 }
-function csvRows(text:string,delimiter:string){
+export function csvRows(text:string,delimiter:string){
  const rows:string[][]=[];let row:string[]=[],field="",quoted=false;
  for(let i=0;i<text.length;i++){const char=text[i];if(char==='"'){if(quoted&&text[i+1]==='"'){field+='"';i++;}else if(quoted||field===""){quoted=!quoted;}else throw Error("CSV com aspas inválidas.");}else if(!quoted&&char===delimiter){row.push(field);field="";}else if(!quoted&&(char==="\n"||char==="\r")){if(char==="\r"&&text[i+1]==="\n")i++;row.push(field);if(row.some(x=>x.trim()))rows.push(row);row=[];field="";}else field+=char;}
  if(quoted)throw Error("CSV com aspas não fechadas.");row.push(field);if(row.some(x=>x.trim()))rows.push(row);return rows;

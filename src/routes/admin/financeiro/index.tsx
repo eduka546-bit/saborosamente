@@ -1,3 +1,4 @@
+import {ErpAdquirentes} from "@/components/admin/ErpAdquirentes";
 import {categoriasFinanceiras} from "@/lib/erp-dre";
 import { ErpEstornos } from "@/components/admin/ErpEstornos";
 import { ErpInventario } from "@/components/admin/ErpInventario";
@@ -29,10 +30,10 @@ const primary="rounded-lg bg-[#086e45] px-4 py-2 text-sm font-semibold text-whit
 const secondary="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium";
 const panel="rounded-xl border border-gray-200 bg-white p-4 md:p-5";
 const categories=categoriasFinanceiras;
-const tabs=["Visão geral","Lançamentos","Recebíveis","Estornos","Contas","Conciliação","Taxas","Fornecedores","Fiscal","Compras e custos","Produção e estoque","Entradas de estoque","Inventário","CMV e DRE","Fechamento","Projeção","Rateios","Patrimônio","Pessoal","Permissões","Orçamento","Rentabilidade","Recorrências","Config. fiscal"] as const;
+const tabs=["Visão geral","Lançamentos","Recebíveis","Estornos","Contas","Conciliação","Adquirentes","Taxas","Fornecedores","Fiscal","Compras e custos","Produção e estoque","Entradas de estoque","Inventário","CMV e DRE","Fechamento","Projeção","Rateios","Patrimônio","Pessoal","Permissões","Orçamento","Rentabilidade","Recorrências","Config. fiscal"] as const;
 type Tab=typeof tabs[number];
 const grupos:{nome:string;abas:Tab[]}[]=[
- {nome:"Financeiro",abas:["Visão geral","Lançamentos","Recebíveis","Estornos","Contas","Conciliação","Taxas","Recorrências","Projeção"]},
+ {nome:"Financeiro",abas:["Visão geral","Lançamentos","Recebíveis","Estornos","Contas","Conciliação","Adquirentes","Taxas","Recorrências","Projeção"]},
  {nome:"Compras e produção",abas:["Fornecedores","Compras e custos","Entradas de estoque","Inventário","Produção e estoque","Rateios"]},
  {nome:"Gestão",abas:["CMV e DRE","Rentabilidade","Orçamento","Fechamento"]},
  {nome:"Fiscal",abas:["Fiscal","Config. fiscal"]},
@@ -127,6 +128,7 @@ function Financeiro(){
     {tab==="Inventário"&&<ErpInventario/>}
     {tab==="Recebíveis"&&<ErpRecebiveis contas={contas} movs={movs}/>}
     {tab==="Conciliação"&&<ErpConciliacao contas={contas} movs={movs}/>}
+    {tab==="Adquirentes"&&<ErpAdquirentes contas={contas} movs={movs}/>}
     {tab==="Visão geral"&&<>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <Metric label="Saldo registrado nas contas" value={contas.length?brl(balances.reduce((s,c)=>s+c.saldo,0)):"Não cadastrado"} detail="Saldo inicial + movimentos liquidados"/>

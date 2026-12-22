@@ -461,3 +461,36 @@ do $$declare b boolean:=false;begin
  if not b then raise exception 'Não admin executou repasse';end if;
 end $$;
 reset role;
+
+\ir ../migrations/20261221174000_erp_cadastro_fiscal.sql
+\ir ../migrations/20261222123000_erp_integracoes_adquirentes.sql
+insert into public.erp_emitentes(id,cnpj,razao_social,data_abertura,uf,municipio) values
+ ('18181818-1111-2222-3333-444444444444','11111111000111','Empresa teste A','2025-01-01','SC','Teste'),
+ ('19191919-1111-2222-3333-444444444444','22222222000122','Empresa teste B','2025-01-01','SC','Teste');
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+do $$declare pa uuid; st uuid; rec uuid; v uuid; ev jsonb; res jsonb; blocked boolean; dt date:=(now() at time zone 'America/Sao_Paulo')::date;begin
+ pa:=public.erp_cadastrar_adquirente('18181818-1111-2222-3333-444444444444','aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','PagBank','USER EDI','000123','','Titularidade conferida');
+ st:=public.erp_cadastrar_adquirente('19191919-1111-2222-3333-444444444444',null,'Stone','PaymentProfileId','pp_teste','POS','Titularidade conferida');
+ blocked:=false;begin perform public.erp_cadastrar_adquirente('19191919-1111-2222-3333-444444444444',null,'PagBank','USER EDI','000123','','Duplicado');exception when others then blocked:=true;end;
+ if not blocked then raise exception 'Estabelecimento duplicado entre CNPJs';end if;
+ perform public.erp_status_adquirente(pa,'Solicitado','Protocolo teste');
+ select id into rec from public.erp_recebiveis_vendas where pedido_id='16161616-1111-2222-3333-444444444444';
+ v:=public.erp_vincular_adquirente(pa,rec,'000982',1,'Comprovante teste');
+ blocked:=false;begin perform public.erp_vincular_adquirente(st,rec,'abc',1,'Duplicado');exception when others then blocked:=true;end;
+ if not blocked then raise exception 'Recebível vinculado a dois estabelecimentos';end if;
+ ev:=jsonb_build_array(jsonb_build_object('referencia_externa','EV1','tipo','Liquidação','data',dt,'transacao_externa','000982','parcela_externa',1,'bruto',60,'taxas',7,'liquido',53));
+ res:=public.erp_importar_eventos_adquirente(pa,ev);
+ if (res->>'importados')::int<>1 then raise exception 'Não importou evidência';end if;
+ res:=public.erp_importar_eventos_adquirente(pa,ev);
+ if (res->>'duplicados')::int<>1 then raise exception 'Importou evento duplicado';end if;
+ res:=public.erp_importar_eventos_adquirente(st,ev);
+ if (res->>'importados')::int<>1 then raise exception 'Misturou identificadores de titulares distintos';end if;
+ blocked:=false;begin perform public.erp_importar_eventos_adquirente(pa,jsonb_build_array(jsonb_build_object('referencia_externa','EV1','tipo','Liquidação','data',dt,'transacao_externa','000982','parcela_externa',1,'bruto',60,'taxas',6,'liquido',54)));exception when others then blocked:=true;end;
+ if not blocked then raise exception 'Evento divergente sobrescrito';end if;
+ perform public.erp_revogar_vinculo_adquirente(v,'Correção de identidade');
+ if not exists(select 1 from public.erp_adquirente_vinculos where id=v and revogado_em is not null) then raise exception 'Revogação não auditada';end if;
+end $$;
+select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
+do $$begin if exists(select 1 from public.erp_adquirente_estabelecimentos) or exists(select 1 from public.erp_adquirente_eventos) or exists(select 1 from public.erp_adquirente_vinculos) then raise exception 'Acesso a integração sem autorização';end if;end $$;
+reset role;
