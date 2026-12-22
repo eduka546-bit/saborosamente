@@ -376,3 +376,48 @@ do $$declare blocked boolean:=false;begin
 end $$;
 reset role;
 do $$begin if (select estoque_300g from public.produtos where id='12345678-1234-1234-1234-123456789012')<>4 then raise exception 'Inventário alterou estoque da loja';end if;end $$;
+
+\ir ../migrations/20261222113000_erp_ajustes_inventario.sql
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+do $$declare r uuid; b boolean:=false;begin
+ select id into r from public.erp_inventarios where escopo='Insumos cozinha' and estornado_em is null;
+ begin perform public.erp_aplicar_ajuste_inventario(r,'Inventário anterior');exception when others then b:=true;end;
+ if not b then raise exception 'Permitiu aplicar fotografia sem versão';end if;
+ perform public.erp_estornar_inventario(r,'Refazer contagem com versão');
+ perform public.erp_registrar_inventario('Insumos cozinha','[{"id":"12121212-1212-1212-1212-121212121212","quantidade_sistema":10000,"contagem":9900,"custo":null,"referencia":"Conferência física"}]'::jsonb,'Contagem teste');
+end $$;
+reset role;
+-- Simulate subsequent operational change, even if the ending quantity is the same.
+update public.cozinha_estoque set updated_at=clock_timestamp() where id='12121212-1212-1212-1212-121212121212';
+set role authenticated;
+do $$declare r uuid; b boolean:=false; a uuid;begin
+ select id into r from public.erp_inventarios where escopo='Insumos cozinha' and estornado_em is null;
+ begin perform public.erp_aplicar_ajuste_inventario(r,'Contagem desatualizada');exception when others then b:=true;end;
+ if not b then raise exception 'Aplicação permitida após mudança de versão';end if;
+ perform public.erp_estornar_inventario(r,'Refazer contagem após movimento');
+ r:=public.erp_registrar_inventario('Insumos cozinha','[{"id":"12121212-1212-1212-1212-121212121212","quantidade_sistema":10000,"contagem":9900,"custo":10,"referencia":"Contagem física hoje"}]'::jsonb,'Contagem revisada');
+ a:=public.erp_aplicar_ajuste_inventario(r,'Divergência física conferida');
+ if not exists(select 1 from public.erp_ajustes_inventario_itens where ajuste_id=a and anterior=10000 and posterior=9900 and diferenca=-100) then raise exception 'Ajuste não auditado';end if;
+ if not exists(select 1 from public.erp_inventarios where id=r and aplicado_em is not null) then raise exception 'Inventário não marcado';end if;
+ b:=false;
+ begin perform public.erp_aplicar_ajuste_inventario(r,'Duplicado');exception when others then b:=true;end;
+ if not b then raise exception 'Aplicação duplicada permitida';end if;
+ b:=false;
+ begin perform public.erp_estornar_inventario(r,'Estorno indevido');exception when others then b:=true;end;
+ if not b then raise exception 'Inventário aplicado estornado';end if;
+ r:=public.erp_registrar_inventario('Insumos cozinha','[{"id":"12121212-1212-1212-1212-121212121212","quantidade_sistema":9900,"contagem":9950,"custo":null,"referencia":"Nova contagem"}]'::jsonb,'Correção por nova contagem');
+ perform public.erp_aplicar_ajuste_inventario(r,'Correção física conferida');
+end $$;
+select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
+do $$declare b boolean:=false;begin
+ if exists(select 1 from public.erp_ajustes_inventario) then raise exception 'RLS do ajuste falhou';end if;
+ begin perform public.erp_aplicar_ajuste_inventario('12121212-1212-1212-1212-121212121212','Sem autorização');exception when others then b:=true;end;
+ if not b then raise exception 'Não admin aplicou ajuste';end if;
+end $$;
+reset role;
+do $$begin
+ if (select quantidade_atual from public.cozinha_estoque where id='12121212-1212-1212-1212-121212121212')<>9950 then raise exception 'Saldo final incorreto';end if;
+ if (select count(*) from public.erp_ajustes_inventario_itens)<>2 then raise exception 'Número de ajustes incorreto';end if;
+ if (select sum(m.quantidade) from public.cozinha_movimentacoes_ingredientes m join public.erp_ajustes_inventario_itens a on a.movimento_id=m.id)<>-50 then raise exception 'Movimentações não rastreiam a divergência';end if;
+end $$;
