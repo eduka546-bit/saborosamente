@@ -576,3 +576,43 @@ do $$declare b boolean:=false;begin
  if not b then raise exception 'Não admin registrou cancelamento';end if;
 end $$;
 reset role;
+
+-- Local fiscal preflight: no live fiscal numbering or transmission.
+\ir ../migrations/20261222140000_erp_prevalidacao_emissor.sql
+insert into public.pedidos(id,status,valor_total,total,metodo_pagamento,created_at) values('23232323-1111-2222-3333-444444444444','entregue',40,40,'Pix',now());
+insert into public.pedido_itens(id,pedido_id,produto_id,quantidade,preco_unitario,nome_item) values('24242424-1111-2222-3333-444444444444','23232323-1111-2222-3333-444444444444','12345678-1234-1234-1234-123456789012',2,20,'Marmita teste');
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+insert into public.erp_rascunhos_emissao(id,pedido_id,modelo,dados_venda,itens) values
+ ('25252525-1111-2222-3333-444444444444','23232323-1111-2222-3333-444444444444','65','{"total":40}','[{"id":"24242424-1111-2222-3333-444444444444","produto_id":"12345678-1234-1234-1234-123456789012","quantidade":2,"preco_unitario":20,"descricao":"Marmita teste"}]');
+do $$declare e uuid:='18181818-1111-2222-3333-444444444444'; d uuid:='25252525-1111-2222-3333-444444444444'; p uuid; r uuid; chk uuid; reg uuid; b boolean; dt date:=(now() at time zone 'America/Sao_Paulo')::date;begin
+ p:=public.erp_cadastrar_perfil_emissor(e,'65','Integrador teste',1,null,null,null,'Perfil em preparação');
+ chk:=public.erp_prevalidar_emissao(d,p,'Venda interna','Primeira revisão');
+ if not exists(select 1 from public.erp_prevalidacoes_emissao where id=chk and cardinality(pendencias)>=5) then raise exception 'Ausências cadastrais não sinalizadas';end if;
+ b:=false;begin perform public.erp_cadastrar_perfil_emissor(e,'65','Outro teste',1,null,null,null,'Duplicado');exception when unique_violation then b:=true;end;
+ if not b then raise exception 'Perfil ativo duplicado';end if;
+ perform public.erp_desativar_perfil_emissor(p,'Configuração revisada');
+ b:=false;begin perform public.erp_prevalidar_emissao(d,p,'Venda interna','Perfil desativado');exception when others then b:=true;end;
+ if not b then raise exception 'Perfil arquivado utilizado';end if;
+ update public.erp_emitentes set situacao_informada='Ativa informada',inscricao_estadual='TESTE',codigo_ibge='4215802',cep='89280000',endereco='Endereço fictício' where id=e;
+ insert into public.erp_emitente_regimes(emitente_id,regime,vigencia,referencia) values(e,'MEI','2025-01-01','Regime fictício') returning id into reg;
+ insert into public.erp_classificacao_produtos(emitente_regime_id,produto_id,operacao,ncm,cfop,origem,cst_csosn,vigencia,revisao_informada)
+ values(reg,'12345678-1234-1234-1234-123456789012','Venda interna','00000000','5102','0','102','2025-01-01','Dados fictícios de teste');
+ p:=public.erp_cadastrar_perfil_emissor(e,'65','Integrador teste',1,'Referência sem segredo',dt+30,'Referência sem segredo','Revisão fictícia');
+ chk:=public.erp_prevalidar_emissao(d,p,'Venda interna','Revisão local completa');
+ if not exists(select 1 from public.erp_prevalidacoes_emissao where id=chk and cardinality(pendencias)=0 and fotografia->>'crt_indicativo'='4' and itens_revisados->0->'classificacao'->>'id' is not null) then raise exception 'Pré-validação MEI incorreta: %',(select pendencias from public.erp_prevalidacoes_emissao where id=chk);end if;
+ insert into public.erp_emitente_regimes(emitente_id,regime,vigencia,referencia) values(e,'Simples Nacional',dt,'Mudança fictícia') returning id into reg;
+ r:=public.erp_prevalidar_emissao(d,p,'Venda interna','Mudança de regime');
+ if not exists(select 1 from public.erp_prevalidacoes_emissao where id=r and regime_id=reg and fotografia->>'crt_indicativo'='1' and cardinality(pendencias)>0) then raise exception 'Tratamento de regime novo incorreto';end if;
+ update public.pedidos set valor_total=41 where id='23232323-1111-2222-3333-444444444444';
+ r:=public.erp_prevalidar_emissao(d,p,'Venda interna','Venda mudou');
+ if not exists(select 1 from public.erp_prevalidacoes_emissao where id=r and 'Total do pedido mudou ou rascunho sem total válido'=any(pendencias)) then raise exception 'Mudança de valor não detectada';end if;
+ if not exists(select 1 from public.erp_prevalidacoes_emissao where id=chk and cardinality(pendencias)=0 and fotografia->>'crt_indicativo'='4') then raise exception 'Histórico alterado';end if;
+end $$;
+select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
+do $$declare b boolean:=false;begin
+ if exists(select 1 from public.erp_perfis_emissor) or exists(select 1 from public.erp_prevalidacoes_emissao) then raise exception 'Pré-validação exposta';end if;
+ begin perform public.erp_prevalidar_emissao(null,null,'Venda interna','Sem acesso');exception when others then b:=true;end;
+ if not b then raise exception 'Não administrador pré-validou emissão';end if;
+end $$;
+reset role;
