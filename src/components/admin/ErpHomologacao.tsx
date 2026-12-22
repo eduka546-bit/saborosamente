@@ -42,7 +42,7 @@ export function ErpHomologacao(){
  }
  async function baixar(id:string,tipo:"pacote"|"xml"){
   try{const res=tipo==="pacote"?await supabase.from("erp_solicitacoes_homologacao").select("id,pacote").eq("id",id).single():await supabase.from("erp_homologacao_historico").select("id,xml_teste").eq("id",id).single();if(res.error)throw res.error;
-   const content=tipo==="pacote"?JSON.stringify({solicitacao_id:id,...res.data.pacote},null,2):res.data.xml_teste;
+   const content=res.data&&"pacote" in res.data?JSON.stringify({solicitacao_id:id,...res.data.pacote},null,2):res.data&&"xml_teste" in res.data?res.data.xml_teste:null;
    if(!content)throw Error("Arquivo não disponível.");
    const url=URL.createObjectURL(new Blob([content],{type:tipo==="pacote"?"application/json":"application/xml"}));const a=document.createElement("a");a.href=url;a.download=(tipo==="pacote"?"pacote-local-homologacao-":"xml-evidencia-teste-")+id+(tipo==="pacote"?".json":".xml");a.click();URL.revokeObjectURL(url);
   }catch(e){toast.error((e as {message?:string})?.message??"Falha ao baixar.");}
