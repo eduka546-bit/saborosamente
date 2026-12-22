@@ -1,3 +1,5 @@
+import { ErpEstornos } from "@/components/admin/ErpEstornos";
+import { ErpInventario } from "@/components/admin/ErpInventario";
 import { ErpPermissoes } from "@/components/admin/ErpPermissoes";
 import { ErpOrcamento } from "@/components/admin/ErpOrcamento";
 import { ErpPessoal } from "@/components/admin/ErpPessoal";
@@ -26,11 +28,11 @@ const primary="rounded-lg bg-[#086e45] px-4 py-2 text-sm font-semibold text-whit
 const secondary="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium";
 const panel="rounded-xl border border-gray-200 bg-white p-4 md:p-5";
 const categories=["Vendas","Ingredientes e insumos","Embalagens","Aluguel","Energia elétrica","Água","Gás","Funcionários","Encargos e benefícios","Marketing","Contabilidade","Internet e telefone","Sistemas e assinaturas","Manutenção","Limpeza e higiene","Entrega e combustível","Taxas de pagamento","Impostos","Pró-labore","Equipamentos","Ajustes identificados","Outros"];
-const tabs=["Visão geral","Lançamentos","Recebíveis","Contas","Conciliação","Taxas","Fornecedores","Fiscal","Compras e custos","Produção e estoque","Entradas de estoque","CMV e DRE","Fechamento","Projeção","Rateios","Patrimônio","Pessoal","Permissões","Orçamento","Rentabilidade","Recorrências","Config. fiscal"] as const;
+const tabs=["Visão geral","Lançamentos","Recebíveis","Estornos","Contas","Conciliação","Taxas","Fornecedores","Fiscal","Compras e custos","Produção e estoque","Entradas de estoque","Inventário","CMV e DRE","Fechamento","Projeção","Rateios","Patrimônio","Pessoal","Permissões","Orçamento","Rentabilidade","Recorrências","Config. fiscal"] as const;
 type Tab=typeof tabs[number];
 const grupos:{nome:string;abas:Tab[]}[]=[
- {nome:"Financeiro",abas:["Visão geral","Lançamentos","Recebíveis","Contas","Conciliação","Taxas","Recorrências","Projeção"]},
- {nome:"Compras e produção",abas:["Fornecedores","Compras e custos","Entradas de estoque","Produção e estoque","Rateios"]},
+ {nome:"Financeiro",abas:["Visão geral","Lançamentos","Recebíveis","Estornos","Contas","Conciliação","Taxas","Recorrências","Projeção"]},
+ {nome:"Compras e produção",abas:["Fornecedores","Compras e custos","Entradas de estoque","Inventário","Produção e estoque","Rateios"]},
  {nome:"Gestão",abas:["CMV e DRE","Rentabilidade","Orçamento","Fechamento"]},
  {nome:"Fiscal",abas:["Fiscal","Config. fiscal"]},
  {nome:"Estrutura",abas:["Patrimônio","Pessoal","Permissões"]}
@@ -120,6 +122,8 @@ function Financeiro(){
     {tab==="Pessoal"&&<ErpPessoal movs={movs}/>}
     {tab==="Orçamento"&&<ErpOrcamento movs={movs}/>}
     {tab==="Permissões"&&<ErpPermissoes/>}
+    {tab==="Estornos"&&<ErpEstornos contas={contas} movs={movs}/>}
+    {tab==="Inventário"&&<ErpInventario/>}
     {tab==="Recebíveis"&&<ErpRecebiveis contas={contas} movs={movs}/>}
     {tab==="Conciliação"&&<ErpConciliacao contas={contas} movs={movs}/>}
     {tab==="Visão geral"&&<>

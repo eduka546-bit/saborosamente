@@ -292,3 +292,49 @@ select public.erp_definir_permissao_consulta('22222222-2222-2222-2222-2222222222
 select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
 do $$begin if cardinality(public.erp_minhas_consultas())<>0 then raise exception 'Revogação não aplicada';end if;end $$;
 reset role;
+\ir ../migrations/20261222100000_erp_estornos_recebiveis.sql
+insert into public.pedidos(id,status,valor_total,total,metodo_pagamento,created_at) values('14141414-1414-1414-1414-141414141414','entregue',40,40,'Pix','2026-01-06 12:00:00+00');
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+do $$declare r uuid; e uuid; p uuid; m uuid; b boolean;begin
+ select id into r from public.erp_recebiveis_vendas where pedido_id='11111111-2222-3333-4444-555555555555' and parcela=1;
+ e:=public.erp_registrar_estorno_recebivel(r,'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','2026-02-05',20,.50,'REF-1','Comprovante de devolução');
+ select movimento_id into m from public.erp_estornos_recebiveis where id=e;
+ if (select valor from public.financeiro_movimentos where id=m)<>20 or (select taxa_devolvida from public.erp_estornos_recebiveis where id=e)<>.50 then raise exception 'Estorno incorreto';end if;
+ b:=false;
+ begin perform public.erp_registrar_estorno_recebivel(r,'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','2026-02-05',31,0,'REF-2','Excesso');exception when others then b:=true;end;
+ if not b then raise exception 'Estorno acima do bruto';end if;
+ b:=false;
+ begin perform public.erp_registrar_estorno_recebivel(r,'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','2026-02-05',1,0,'ref-1','Duplicado');exception when others then b:=true;end;
+ if not b then raise exception 'Referência duplicada';end if;
+ b:=false;
+ begin update public.financeiro_movimentos set valor=21 where id=m;exception when others then b:=true;end;
+ if not b then raise exception 'Estorno foi alterado';end if;
+ perform public.erp_gerar_recebiveis_venda('14141414-1414-1414-1414-141414141414','[{"valor":40,"vencimento":"2026-01-10"}]'::jsonb);
+ select id,movimento_id into p,m from public.erp_recebiveis_vendas where pedido_id='14141414-1414-1414-1414-141414141414';
+ perform public.erp_cancelar_recebivel_pendente(p,'CANCEL-1','Pedido não recebido');
+ if (select status from public.financeiro_movimentos where id=m)<>'Cancelado' then raise exception 'Cancelamento não gravado';end if;
+end $$;
+reset role;
+alter table public.cozinha_lotes_producao add column quantidade_disponivel integer;
+update public.cozinha_lotes_producao set quantidade_disponivel=quantidade_inicial;
+\ir ../migrations/20261222103000_erp_inventario.sql
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+do $$declare p jsonb; r uuid; b boolean;begin
+ p:=public.erp_previa_inventario('Insumos cozinha');
+ if jsonb_array_length(p)<>1 or (p->0->>'quantidade')::numeric<>10000 then raise exception 'Prévia de inventário incorreta';end if;
+ r:=public.erp_registrar_inventario('Insumos cozinha','[{"id":"12121212-1212-1212-1212-121212121212","quantidade_sistema":10000,"contagem":9000,"custo":10,"referencia":"Contagem conferida"}]'::jsonb,'Contagem teste');
+ if (select valor_confirmado from public.erp_inventarios where id=r)<>90 then raise exception 'Conversão de valor incorreta';end if;
+ b:=false;
+ begin perform public.erp_registrar_inventario('Insumos cozinha','[{"id":"12121212-1212-1212-1212-121212121212","quantidade_sistema":10000,"contagem":9000,"custo":10,"referencia":"Duplicado"}]'::jsonb,'Duplicado');exception when others then b:=true;end;
+ if not b then raise exception 'Inventário duplicado';end if;
+ perform public.erp_estornar_inventario(r,'Contagem revisada');
+ b:=false;
+ begin perform public.erp_registrar_inventario('Insumos cozinha','[{"id":"12121212-1212-1212-1212-121212121212","quantidade_sistema":9999,"contagem":9000,"custo":10,"referencia":"Saldo alterado"}]'::jsonb,'Saldo desatualizado');exception when others then b:=true;end;
+ if not b then raise exception 'Inventário aceitou saldo desatualizado';end if;
+ r:=public.erp_registrar_inventario('Insumos cozinha','[{"id":"12121212-1212-1212-1212-121212121212","quantidade_sistema":10000,"contagem":9000,"custo":null,"referencia":"Sem custo confirmado"}]'::jsonb,'Contagem parcial');
+ if (select itens_sem_custo from public.erp_inventarios where id=r)<>1 then raise exception 'Cobertura de custo incorreta';end if;
+end $$;
+reset role;
+do $$begin if (select quantidade_atual from public.cozinha_estoque where id='12121212-1212-1212-1212-121212121212')<>10000 then raise exception 'Inventário mudou estoque';end if;end $$;
