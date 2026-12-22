@@ -338,3 +338,41 @@ do $$declare p jsonb; r uuid; b boolean;begin
 end $$;
 reset role;
 do $$begin if (select quantidade_atual from public.cozinha_estoque where id='12121212-1212-1212-1212-121212121212')<>10000 then raise exception 'Inventário mudou estoque';end if;end $$;
+
+-- Store SKU snapshots: variants have distinct identifiers and combo offers never duplicate physical stock.
+create table public.produtos(id uuid primary key,nome text,tipo_produto text,ativo boolean,controle_estoque boolean,estoque_200g integer,estoque_300g integer,estoque_400g integer);
+insert into public.produtos values
+ ('12345678-1234-1234-1234-123456789012','Marmita teste','marmita',true,true,2,4,0),
+ ('22222222-3333-4444-5555-666666666666','Bebida teste','bebida',true,true,3,0,0),
+ ('33333333-4444-5555-6666-777777777777','Complemento teste','complemento',true,true,2,0,0),
+ ('44444444-5555-6666-7777-888888888888','Sopa teste','sopa',true,true,0,0,1),
+ ('55555555-6666-7777-8888-999999999999','Combo teste','combo',true,true,99,99,99);
+\ir ../migrations/20261222110000_erp_inventario_loja.sql
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+do $$declare p jsonb; a jsonb; b jsonb; r uuid; blocked boolean;begin
+ p:=public.erp_previa_inventario('Loja');
+ if jsonb_array_length(p)<>6 or (select count(distinct x->>'id') from jsonb_array_elements(p) x)<>6 then raise exception 'Cobertura ou IDs dos tamanhos incorretos';end if;
+ select x into a from jsonb_array_elements(p) x where x->>'descricao'='Marmita teste · 300g';
+ select x into b from jsonb_array_elements(p) x where x->>'descricao'='Bebida teste · unidade';
+ if a->>'custo_ref' is null or b->>'custo_ref' is not null then raise exception 'Referência histórica inválida';end if;
+ blocked:=false;
+ begin perform public.erp_registrar_inventario('Loja',jsonb_build_array(jsonb_build_object('id',a->>'id','quantidade_sistema',3,'contagem',4,'custo',8,'referencia','Contagem antiga')),'Contagem teste');exception when others then blocked:=true;end;
+ if not blocked then raise exception 'Inventário aceitou saldo desatualizado';end if;
+ blocked:=false;
+ begin perform public.erp_registrar_inventario('Loja',jsonb_build_array(jsonb_build_object('id',a->>'id','quantidade_sistema',4,'contagem',4.5,'custo',8,'referencia','Contagem fracionada')),'Contagem teste');exception when others then blocked:=true;end;
+ if not blocked then raise exception 'Inventário aceitou fração de unidade';end if;
+ blocked:=false;
+ begin perform public.erp_registrar_inventario('Loja',jsonb_build_array(jsonb_build_object('id',a->>'id','quantidade_sistema',4,'contagem',4,'custo','NaN','referencia','Custo inválido')),'Contagem teste');exception when others then blocked:=true;end;
+ if not blocked then raise exception 'Inventário aceitou custo não finito';end if;
+ r:=public.erp_registrar_inventario('Loja',jsonb_build_array(jsonb_build_object('id',a->>'id','quantidade_sistema',4,'contagem',3,'custo',8,'referencia','Custo conferido'),jsonb_build_object('id',b->>'id','quantidade_sistema',3,'contagem',3,'custo',null,'referencia','Custo pendente')),'Contagem teste');
+ if not exists(select 1 from public.erp_inventarios where id=r and registros_escopo=6 and registros_contados=2 and valor_confirmado=24 and itens_sem_custo=1) then raise exception 'Total de inventário da loja incorreto';end if;
+ if not exists(select 1 from public.erp_inventario_itens where inventario_id=r and produto_id='12345678-1234-1234-1234-123456789012' and variante='estoque_300g' and quantidade_contada=3) then raise exception 'Rastreabilidade do SKU ausente';end if;
+end $$;
+select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
+do $$declare blocked boolean:=false;begin
+ begin perform public.erp_previa_inventario('Loja');exception when others then blocked:=true;end;
+ if not blocked then raise exception 'Não administrador consultou inventário';end if;
+end $$;
+reset role;
+do $$begin if (select estoque_300g from public.produtos where id='12345678-1234-1234-1234-123456789012')<>4 then raise exception 'Inventário alterou estoque da loja';end if;end $$;
