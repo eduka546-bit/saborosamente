@@ -146,3 +146,8 @@ A operação existente é a fonte dos dados de pedidos, clientes, fichas técnic
 - Corrige cancelamento ou estorno registrado por engano; não solicita devolução, cobrança ou ajuste fiscal/estoque.
 - Reabre a parcela cancelada ou cancela somente os movimentos de devolução incorretos, inclusive taxa estornada, preservando a baixa original.
 - Exige referência, motivo e período aberto; bloqueia estorno conciliado e preserva registro e fotografias anteriores. Somente registros ativos contam para o limite de estornos; permite novo registro conferido.
+
+### Retificação de custos de aquisição e produção
+- Arquiva a fotografia de custo de compra ou lote incorreta, com motivo e referência, sem editar notas, transferir dinheiro ou alterar estoque físico. O mesmo item/lote pode ser recusteado com uma nova fotografia ativa.
+- Exige competência aberta, bloqueia entradas físicas, lotes consumidores, CMV, rateios ou inventários valorizados potencialmente dependentes ativos. A retificação não reescreve outros custos históricos: se a retirada deslocar centavos alocados a outros lotes, revise os consumos posteriores primeiro.
+- Novas entradas, CMV manual/assistido, rateios, estoque valorizado e agregações de produção usam somente registros ativos; histórico permanece disponível.

@@ -804,3 +804,63 @@ do $$declare b boolean:=false;begin
  if not b then raise exception 'Não admin retificou estorno';end if;
 end $$;
 reset role;
+
+\ir ../migrations/20261222163000_erp_retificacao_custos.sql
+insert into public.cozinha_lotes_producao(id,quantidade_inicial,data_fabricacao,produto_id,tamanho,lote_codigo,data_validade,quantidade_disponivel) values
+ ('30303030-1111-2222-3333-444444444444',10,(now() at time zone 'America/Sao_Paulo')::date,'33333333-1111-2222-3333-444444444444','300','RET-CUSTO-A',null,10),
+ ('31313131-1111-2222-3333-444444444444',5,(now() at time zone 'America/Sao_Paulo')::date,'33333333-1111-2222-3333-444444444444','300','RET-CUSTO-B',null,5);
+insert into public.pedidos(id,status,valor_total,total,metodo_pagamento,created_at) values('32323232-1111-2222-3333-444444444444','entregue',20,20,'Pix',now());
+insert into public.pedido_itens(id,pedido_id,produto_id,quantidade,preco_unitario,nome_item,observacao) values('34343434-1111-2222-3333-444444444444','32323232-1111-2222-3333-444444444444','33333333-1111-2222-3333-444444444444',1,20,'Marmita teste','Peso: 300g');
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+insert into public.erp_documentos_fiscais(id,direcao,modelo,numero,serie,chave_acesso,emitente_nome,emitente_documento,data_emissao,valor_total,origem,itens,xml_original)
+values('35353535-1111-2222-3333-444444444444','Entrada','55','CUSTO-RET','1',repeat('8',44),'Fornecedor','12345678000199',(now() at time zone 'America/Sao_Paulo')::date,1,'XML','[{"descricao":"Insumo teste","valorTotal":1}]','<fixture/>');
+do $$declare c uuid; a uuid; b uuid; v uuid; mov uuid; rr uuid; inv uuid; ret uuid; novo uuid; x boolean; dt date:=(now() at time zone 'America/Sao_Paulo')::date; inicio int; saldo numeric; q jsonb;begin
+ select count(*) into inicio from public.financeiro_movimentos;
+ select quantidade_atual into saldo from public.cozinha_estoque where id='12121212-1212-1212-1212-121212121212';
+ select id into c from public.erp_custos_compras where documento_id='13131313-1313-1313-1313-131313131313';
+ x:=false;begin perform public.erp_retificar_custo(c,null,'REV-COMPRA','Entrada física ativa');exception when others then x:=true;end;
+ if not x then raise exception 'Compra com entrada ativa retificada';end if;
+ c:=public.erp_registrar_custo_compra('35353535-1111-2222-3333-444444444444',0,'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',3,1,'Compra sintética');
+ a:=public.erp_registrar_custo_lote('30303030-1111-2222-3333-444444444444',jsonb_build_array(jsonb_build_object('compra_id',c,'quantidade',1)),0,0,'Primeiro consumo');
+ b:=public.erp_registrar_custo_lote('31313131-1111-2222-3333-444444444444',jsonb_build_array(jsonb_build_object('compra_id',c,'quantidade',1)),0,0,'Segundo consumo');
+ if (select materiais from public.erp_custos_lotes where id=b)<>.34 then raise exception 'Arredondamento do lote incorreto';end if;
+ x:=false;begin perform public.erp_retificar_custo(c,null,'REV-COMPRA','Consumo ativo');exception when others then x:=true;end;
+ if not x then raise exception 'Compra consumida retificada';end if;
+ x:=false;begin perform public.erp_retificar_custo(null,a,'REV-LOTE','Arredondamento dependente');exception when others then x:=true;end;
+ if not x then raise exception 'Retificação alterou arredondamento de terceiro';end if;
+ v:=public.erp_vincular_cmv('34343434-1111-2222-3333-444444444444',b,1,'Consumo sintético');
+ x:=false;begin perform public.erp_retificar_custo(null,b,'REV-LOTE','CMV ativo');exception when others then x:=true;end;
+ if not x then raise exception 'Lote com CMV ativo retificado';end if;
+ perform public.erp_estornar_cmv(v,'Revisão de teste');
+ insert into public.financeiro_movimentos(descricao,tipo,categoria,natureza,centro,valor,competencia,vencimento,status) values('Rateio retificação teste','Despesa','Energia elétrica','Fixa','Cozinha',10,dt,dt,'Pendente') returning id into mov;
+ rr:=public.erp_ratear_despesa(mov,array[b],'Rateio sintético');
+ x:=false;begin perform public.erp_retificar_custo(null,b,'REV-LOTE','Rateio ativo');exception when others then x:=true;end;
+ if not x then raise exception 'Lote com rateio ativo retificado';end if;
+ perform public.erp_estornar_rateio(rr,'Revisão de teste');
+ inv:=public.erp_registrar_inventario('Lotes cozinha',jsonb_build_array(jsonb_build_object('id','31313131-1111-2222-3333-444444444444','quantidade_sistema',5,'contagem',5,'custo',.068,'referencia','Custo do lote')),'Contagem sintética');
+ x:=false;begin perform public.erp_retificar_custo(null,b,'REV-LOTE','Inventário ativo');exception when others then x:=true;end;
+ if not x then raise exception 'Lote com inventário ativo retificado';end if;
+ perform public.erp_estornar_inventario(inv,'Revisar inventário');
+ ret:=public.erp_retificar_custo(null,b,'REV-LOTE','Consumo incorreto');
+ if not exists(select 1 from public.erp_retificacoes_custos where id=ret and custo_lote_id=b and jsonb_array_length(consumos_anteriores)=1) then raise exception 'Histórico ausente';end if;
+ x:=false;begin perform public.erp_vincular_cmv('34343434-1111-2222-3333-444444444444',b,1,'Custo retificado');exception when others then x:=true;end;
+ if not x then raise exception 'CMV aceitou custo retificado';end if;
+ q:=public.erp_previa_inventario('Lotes cozinha');
+ if exists(select 1 from jsonb_array_elements(q) el where el->>'id'='31313131-1111-2222-3333-444444444444' and el->>'custo_ref' is not null) then raise exception 'Inventário sugeriu custo retificado';end if;
+ perform public.erp_retificar_custo(null,a,'REV-LOTE-A','Consumo incorreto');
+ ret:=public.erp_retificar_custo(c,null,'REV-COMPRA','Quantidade incorreta');
+ x:=false;begin perform public.erp_receber_estoque(c,saldo,100,'Custo retificado');exception when others then x:=true;end;
+ if not x then raise exception 'Entrada aceitou compra retificada';end if;
+ novo:=public.erp_registrar_custo_compra('35353535-1111-2222-3333-444444444444',0,'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',4,1,'Quantidade corrigida');
+ a:=public.erp_registrar_custo_lote('30303030-1111-2222-3333-444444444444',jsonb_build_array(jsonb_build_object('compra_id',novo,'quantidade',4)),0,0,'Consumo corrigido');
+ if (select materiais from public.erp_custos_lotes where id=a)<>1 or (select count(*) from public.erp_custos_lotes where lote_id='30303030-1111-2222-3333-444444444444' and retificacao_id is null)<>1 then raise exception 'Custo corrigido incorreto';end if;
+ if (select count(*) from public.financeiro_movimentos)<>inicio+1 or (select quantidade_atual from public.cozinha_estoque where id='12121212-1212-1212-1212-121212121212')<>saldo then raise exception 'Retificação mudou caixa ou estoque';end if;
+end $$;
+select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
+do $$declare x boolean:=false;begin
+ if exists(select 1 from public.erp_retificacoes_custos) then raise exception 'Retificações de custo expostas';end if;
+ begin perform public.erp_retificar_custo(null,null,'Teste','Sem acesso');exception when others then x:=true;end;
+ if not x then raise exception 'Não admin retificou custo';end if;
+end $$;
+reset role;
