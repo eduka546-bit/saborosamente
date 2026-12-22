@@ -222,6 +222,18 @@ export function interpretarResumoWhatsapp(
   const formatoDetalhado = linhasDetalhadas.length > 0 &&
     linhasDetalhadas.length === codigosLivres.length &&
     linhasDetalhadas.every((m, i) => codigo(m[2],m[3]) === codigosLivres[i].codigo && Number(m[1]) === codigosLivres[i].quantidade);
+  // Encomendas veganas fora do catálogo: cada linha precisa declarar
+  // sabor, tamanho e preço unitário. Nunca rateia um total entre sabores.
+  // A gramatura interna usa o slot legado; o tamanho comercial fica no nome.
+  const linhasVeganas = !blocos.length && !temRecibo && !secoesPorPeso
+    ? linhas.map(l => l.match(/^(\d+)\s*x\s*VG\s*(\d{1,2})\s*[-–]\s*(.+?)\s*\((P|M|G|GG)\)\s*[-–]\s*R\$\s*(\d+(?:[.,]\d{1,2})?)\s*\/\s*un\.?\s*$/i))
+        .filter((m): m is RegExpMatchArray => m !== null)
+    : [];
+  const formatoVegano = linhasVeganas.length > 0 && linhasVeganas.length === codigosLivres.length &&
+    linhasVeganas.every((m,i) => codigo("VG",m[2]) === codigosLivres[i].codigo &&
+      Number(m[1]) === codigosLivres[i].quantidade && (valor(m[5]) ?? 0) > 0);
+  const pesoVegano = (tamanho: string): PesoPedido =>
+    tamanho.toUpperCase() === "P" ? "200g" : tamanho.toUpperCase() === "M" ? "300g" : "400g";
   const valorLinha = linha(/^Valor\s*:/i);
   const valorInformado = valor(valorLinha.match(/^Valor\s*:\s*(?:R\$\s*)?([\d.,]+)(?=\s|$)/i)?.[1]);
   // Só calcula valor unitário de uma linha completa e inequívoca. Não
@@ -251,6 +263,7 @@ export function interpretarResumoWhatsapp(
     : undefined;
   const blocoPrincipal = blocos.find((b) => b.tipo !== "complemento") ?? blocos[0];
   const peso = blocoPrincipal?.peso ?? secoesPorPeso?.itens[0]?.peso ??
+    (formatoVegano ? pesoVegano(linhasVeganas[0][4]) : undefined) ??
     (formatoDetalhado ? (linhasDetalhadas[0][5] + "g") as PesoPedido : undefined) ??
     (pesoDeclarado ? (pesoDeclarado + "g") as PesoPedido : undefined) ?? precoBlack ?? "300g";
   const precoUnitario = blocoPrincipal?.itens[0]?.precoUnitario ??
@@ -262,6 +275,14 @@ export function interpretarResumoWhatsapp(
       ? ratearItensRecibo(lerCodigos(texto), subtotalRecibo ?? 0)
       : secoesPorPeso
         ? secoesPorPeso.itens.map(item => ({ ...item, precoUnitario }))
+        : formatoVegano
+          ? linhasVeganas.map(m => ({
+              codigo: codigo("VG", m[2]), quantidade: Number(m[1]),
+              peso: pesoVegano(m[4]), pesoExibicao: m[4].toUpperCase(),
+              precoUnitario: valor(m[5]),
+              nomeItemManual: codigo("VG", m[2]) + " - " + m[3].trim() +
+                " (" + m[4].toUpperCase() + ") — Sob encomenda",
+            }))
         : formatoDetalhado
           ? linhasDetalhadas.map(m => {
               const cod = codigo(m[2],m[3]);
@@ -361,13 +382,15 @@ export function interpretarResumoWhatsapp(
     ? (totalAPagar ?? centavos(totalRecibo! - cashbackRecibo))
     : saldoAnterior !== null
       ? (igualdades[0] ?? null)
-      : (igualdades.at(-1) ?? valor(totalLinha.match(/^Total\s*:\s*(?:R\$\s*)?([\d.,]+)/i)?.[1]) ?? valorDetalhado);
+      : (igualdades.at(-1) ?? valor(totalLinha.match(/^Total\s*:\s*(?:R\$\s*)?([\d.,]+)/i)?.[1]) ?? valorDetalhado ?? (formatoVegano ? valorInformado : null));
   const bruto = centavos(itensDetalhados.reduce(
     (s, item) => s + item.quantidade * (item.precoUnitario ?? 0), 0,
   ) + (metodoEntrega === "retirada" ? 0 : taxaEntrega ?? 0));
   const descontoValor = descontoPercentual !== null
     ? centavos(bruto * descontoPercentual / 100) : (descontoFixo ?? 0);
   const avisos = [...blocos.flatMap((b) => b.avisos), ...(secoesPorPeso?.avisos ?? [])];
+  if (formatoVegano && valorInformado !== null && Math.abs(bruto - valorInformado) > 0.009)
+    avisos.push("O total das encomendas veganas não corresponde ao valor informado. Confira antes de salvar.");
   if (valorDetalhado !== null && Math.abs(centavos(qtdDetalhada * (precoUnitario ?? 0)) - valorDetalhado) > 0.009)
     avisos.push("O preço unitário arredondado não fecha o valor informado. Confira antes de salvar.");
   if (formatoDetalhado && valorInformado !== null && valorDetalhado === null)

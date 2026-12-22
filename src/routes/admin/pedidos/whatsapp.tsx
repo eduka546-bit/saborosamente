@@ -166,6 +166,8 @@ const itemManualPorCodigo = (code: string, weight = "300g") =>
   code === "__SORTIDA" ? `Refeições sortidas (${weight})` :
   code === "__PERSONALIZADA" ? `Marmitas personalizadas (${weight})` : null;
 
+const tamanhoVeganoManual = (nome?: string) =>
+  nome?.match(/^VG\d{2}\s*-\s*.+\s\((P|M|G|GG)\)\s*—\s*Sob encomenda$/i)?.[1]?.toUpperCase();
 const priceFor = (product: Product | undefined, weight: DraftItem["weight"]) => {
   if (!product) return 0;
   if (weight === "300g") return Number(product.preco_300g ?? product.preco ?? 0);
@@ -895,7 +897,7 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
             quantity: item.quantidade,
             weight: item.peso,
             unitPrice: item.precoUnitario ?? priceFor(product, item.peso),
-            observacao: nomeItem ? "Item manual sem baixa de estoque" : "",
+            observacao: tamanhoVeganoManual(nomeItem ?? undefined) ? "Sob encomenda — prazo de até uma semana; sem baixa de estoque" : nomeItem ? "Item manual sem baixa de estoque" : "",
           };
         });
 
@@ -1109,7 +1111,7 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
         </div>
         <Button type="button" variant="outline" size="sm" className="w-full" onClick={()=>abrirPersonalizada()} disabled={!personalizadaData?.grupos.some(g=>g.ingredientes.length)}>+ Personalizada</Button>
         {items.map(item=>{const p=products.find(p=>p.id===item.productId);const personalizada=ehPersonalizadaPedido({nome_item:item.nomeItem,observacao:item.observacao});return <div key={item.key} className="border rounded p-2 space-y-1">
-          <div className="flex items-start justify-between gap-1"><span className="font-medium text-xs">{item.nomeItem||p?.nome||"Produto"} · {p?.tipo_produto==="complemento"?"150g":item.weight}</span><button type="button" aria-label="Remover item" className="text-red-600" onClick={()=>{dadosEditadosRef.current=true;setItems(v=>v.filter(x=>x.key!==item.key));}}><Trash2 size={16}/></button></div>
+          <div className="flex items-start justify-between gap-1"><span className="font-medium text-xs">{item.nomeItem||p?.nome||"Produto"} · {tamanhoVeganoManual(item.nomeItem) ?? (p?.tipo_produto==="complemento"?"150g":item.weight)}</span><button type="button" aria-label="Remover item" className="text-red-600" onClick={()=>{dadosEditadosRef.current=true;setItems(v=>v.filter(x=>x.key!==item.key));}}><Trash2 size={16}/></button></div>
           <div className="grid grid-cols-[65px_1fr_auto] gap-2 items-end"><label className="text-xs">Qtd.<Input type="number" min={1} value={item.quantity} onChange={e=>setItems(v=>v.map(x=>x.key===item.key?{...x,quantity:Math.max(1,Number(e.target.value))}:x))}/></label><label className="text-xs">R$/un<Input type="number" min={0} step="0.01" value={item.unitPrice} onChange={e=>setItems(v=>v.map(x=>x.key===item.key?{...x,unitPrice:Number(e.target.value)}:x))}/></label><strong className="pb-2 text-xs">{money(item.quantity*item.unitPrice)}</strong></div>
           {!personalizada&&p&&p.tipo_produto!=="combo"&&item.quantity>stockFor(p,item.weight)&&<p className="text-xs text-amber-700">Estoque insuficiente · confira antes de salvar.</p>}
           {personalizada&&<button type="button" className="text-xs text-green-800 underline" onClick={()=>abrirPersonalizada(item.key)}>Editar montagem</button>}
@@ -1526,7 +1528,7 @@ export function WhatsappAdminOrderForm({ initialCustomerId, initialHistoryId, in
                     </div>
                     <div>
                       <label className="text-xs font-bold text-gray-500">Tamanho</label>
-                      {montagem ? <Input readOnly value={`${montagem.tamanho} · ${montagem.pesoTotal}g`} /> : <select
+                      {tamanhoVeganoManual(item.nomeItem) ? <Input readOnly value={tamanhoVeganoManual(item.nomeItem)} /> : montagem ? <Input readOnly value={`${montagem.tamanho} · ${montagem.pesoTotal}g`} /> : <select
                         className="w-full h-10 rounded-md border border-gray-200 px-2 text-sm"
                         value={item.weight}
                         onChange={(e) => {
