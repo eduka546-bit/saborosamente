@@ -464,6 +464,7 @@ reset role;
 
 \ir ../migrations/20261221174000_erp_cadastro_fiscal.sql
 \ir ../migrations/20261222123000_erp_integracoes_adquirentes.sql
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
 insert into public.erp_emitentes(id,cnpj,razao_social,data_abertura,uf,municipio) values
  ('18181818-1111-2222-3333-444444444444','11111111000111','Empresa teste A','2025-01-01','SC','Teste'),
  ('19191919-1111-2222-3333-444444444444','22222222000122','Empresa teste B','2025-01-01','SC','Teste');
