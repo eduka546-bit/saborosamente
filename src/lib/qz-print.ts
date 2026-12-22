@@ -138,6 +138,7 @@ export function gerarConteudoComanda(order: any, colunas = 32): string {
   const desconto = order.desconto_aplicado ?? 0;
   const entrega = order.taxa_entrega ?? 0;
   const acrescimo = Math.max(0, Number(order.valor_total ?? 0) - (subtotal + entrega - desconto));
+  const ajusteNegativo = Math.max(0, subtotal + entrega - desconto - Number(order.valor_total ?? 0));
 
   const itensCount = itens.reduce((sum: number, item: any) => sum + (Number(item.quantidade) || 0), 0);
   const pesoItem = (item: any) => {
@@ -160,6 +161,7 @@ export function gerarConteudoComanda(order: any, colunas = 32): string {
     c("SABOROSAMENTE"),
     c("CNPJ: 52.596.019/0001-46"),
     SEP,
+    ...(order.comprovante_venda ? [c("COMPROVANTE DE VENDA"), c("SEM VALOR FISCAL")] : []),
     c(`PEDIDO #${seq}`),
     c(`${dateStr}  ${timeStr}`),
     SEP,
@@ -186,6 +188,7 @@ export function gerarConteudoComanda(order: any, colunas = 32): string {
     r("Frete:", entrega > 0 ? `R$ ${entrega.toFixed(2)}` : "GRATIS"),
     ...(desconto > 0 ? [r(`Desconto:`, `- R$ ${desconto.toFixed(2)}`)] : []),
     ...(acrescimo > 0 ? [r("Acrescimo:", `R$ ${acrescimo.toFixed(2)}`)] : []),
+    ...(order.comprovante_venda && ajusteNegativo > 0.005 ? [r("Outros ajustes:", `- R$ ${ajusteNegativo.toFixed(2)}`)] : []),
     SEP,
     r("TOTAL:", `R$ ${order.valor_total.toFixed(2)}`),
     SEP,
@@ -274,3 +277,4 @@ export function imprimirPopup(order: any) {
     printReceipt(order);
   });
 }
+

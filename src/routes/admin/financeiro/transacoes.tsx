@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
+import { VendaDocumentos } from "@/components/admin/VendaDocumentos";
+import { AdminHeader } from "@/components/admin-header";
 
 export const Route = createFileRoute("/admin/financeiro/transacoes")({
   component: AdminTransacoesPage,
@@ -15,19 +17,19 @@ export const Route = createFileRoute("/admin/financeiro/transacoes")({
 
 function AdminTransacoesPage() {
   const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useState("Todos");
 
-  const { data: orders = [], isLoading } = useQuery({
+  const { data: orders = [], isLoading, isError } = useQuery({
     queryKey: ["transacoes-pedidos"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("pedidos")
-        .select(
-          "id, nome_cliente, valor_total, taxa_entrega, desconto_aplicado, metodo_pagamento, status, created_at",
-        )
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return data;
+      const orders: any[] = [];
+      for (let offset=0;;offset+=500) {
+        const {data,error}=await supabase.from("pedidos").select("id,nome_cliente,valor_total,taxa_entrega,desconto_aplicado,metodo_pagamento,status,created_at").order("created_at",{ascending:false}).order("id").range(offset,offset+499);
+        if(error) throw error;
+        orders.push(...(data??[]));
+        if((data??[]).length<500) return orders;
+      }
     },
   });
 
@@ -67,7 +69,7 @@ function AdminTransacoesPage() {
   };
 
   return (
-    <div className="p-4 md:p-6 max-w-[1600px] mx-auto">
+    <><AdminHeader/><div className="p-4 md:p-6 max-w-[1600px] mx-auto">
       <div className="flex items-center justify-between mb-8">
         <div>
           <h1 className="text-2xl font-bold text-[#5850ec]">Transações</h1>
@@ -106,13 +108,14 @@ function AdminTransacoesPage() {
         </select>
       </div>
 
-      {isLoading ? (
+      {selected && <div className="mb-6"><VendaDocumentos key={selected} id={selected} onClose={()=>setSelected(null)}/></div>}
+      {isError ? <p role="alert">Não foi possível carregar as vendas.</p> : isLoading ? (
         <div className="flex justify-center py-20">
           <Loader2 className="animate-spin text-[#5850ec]" size={32} />
         </div>
       ) : (
         <div className="bg-white rounded-xl border overflow-hidden">
-          <table className="w-full text-sm text-left">
+          <div className="overflow-x-auto"><table className="w-full text-sm text-left">
             <thead className="bg-gray-50 border-b text-xs font-bold uppercase tracking-wider text-gray-400">
               <tr>
                 <th className="px-6 py-4">ID</th>
@@ -122,12 +125,13 @@ function AdminTransacoesPage() {
                 <th className="px-6 py-4">Desconto</th>
                 <th className="px-6 py-4">Status</th>
                 <th className="px-6 py-4">Data</th>
+                <th className="px-6 py-4">Documentos</th>
               </tr>
             </thead>
             <tbody className="divide-y">
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-6 py-12 text-center text-gray-400">
+                  <td colSpan={8} className="px-6 py-12 text-center text-gray-400">
                     Nenhuma transação encontrada.
                   </td>
                 </tr>
@@ -155,12 +159,14 @@ function AdminTransacoesPage() {
                   <td className="px-6 py-4 text-gray-400 text-xs">
                     {format(new Date(o.created_at), "dd/MM/yyyy HH:mm", { locale: ptBR })}
                   </td>
+                  <td className="px-6 py-4"><Button variant="outline" size="sm" disabled={o.status!=="entregue"} onClick={()=>{setSelected(o.id);window.scrollTo({top:0,behavior:"smooth"});}}>Comprovante / NF</Button></td>
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </div>
       )}
-    </div>
+    </div></>
   );
 }
+

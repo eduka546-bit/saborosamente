@@ -1,0 +1,32 @@
+name: ERP - teste SQL isolado
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/tests/erp_recebiveis_conciliacao.sql'
+      - '.github/workflows/erp-financeiro-sql.yml'
+permissions:
+  contents: read
+jobs:
+  recebiveis-conciliacao:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: erp_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Execute migrations and business tests against disposable PostgreSQL
+        env:
+          PGPASSWORD: test
+        run: psql -h localhost -U postgres -d erp_test -v ON_ERROR_STOP=1 -f supabase/tests/erp_recebiveis_conciliacao.sql

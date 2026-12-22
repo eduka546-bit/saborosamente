@@ -19,6 +19,7 @@ interface ReceiptItem {
 interface ThermalReceiptProps {
   order: {
     id: string;
+    comprovante_venda?: boolean;
     nome_cliente: string;
     telefone_cliente?: string;
     created_at: string;
@@ -87,6 +88,7 @@ export function ThermalReceipt({ order }: ThermalReceiptProps) {
   const entrega = order.taxa_entrega ?? 0;
   const total = order.valor_total;
   const acrescimo = Math.max(0, total - (subtotal + entrega - desconto));
+  const ajusteNegativo = Math.max(0, subtotal + entrega - desconto - total);
 
   return (
     <>
@@ -131,6 +133,8 @@ export function ThermalReceipt({ order }: ThermalReceiptProps) {
           {center("SABOROSAMENTE")}
           {center("CNPJ: 52.596.019/0001-46")}
           {SEP}
+          {order.comprovante_venda ? center("COMPROVANTE DE VENDA") : ""}
+          {order.comprovante_venda ? center("SEM VALOR FISCAL") : ""}
           {center(`PEDIDO #${seq}`)}
           {center(`${dateStr}  ${timeStr}`)}
           {SEP}
@@ -174,6 +178,7 @@ ${order.endereco_cep ?? ""}`
               )
             : ""}
           {acrescimo > 0 ? row("Acrescimo:", `R$ ${acrescimo.toFixed(2)}`) : ""}
+          {order.comprovante_venda && ajusteNegativo > 0.005 ? row("Outros ajustes:", `- R$ ${ajusteNegativo.toFixed(2)}`) : ""}
           {SEP}
           {row("TOTAL:", `R$ ${total.toFixed(2)}`)}
           {SEP}
@@ -211,6 +216,7 @@ export function printReceipt(order: ThermalReceiptProps["order"]) {
   const desconto = order.desconto_aplicado ?? 0;
   const entrega = order.taxa_entrega ?? 0;
   const acrescimo = Math.max(0, order.valor_total - (subtotal + entrega - desconto));
+  const ajusteNegativo = Math.max(0, subtotal + entrega - desconto - order.valor_total);
 
   // Linhas de itens — estilo P10: linha com qtd+desc+valor, obs abaixo com *
   const escapeHtml = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -235,7 +241,7 @@ export function printReceipt(order: ThermalReceiptProps["order"]) {
 <html>
 <head>
   <meta charset="utf-8">
-  <title>Comanda #${seq}</title>
+  <title>${order.comprovante_venda ? "Comprovante de venda" : "Comanda"} #${seq}</title>
   <style>
     @page { margin: 0; }
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -284,6 +290,7 @@ export function printReceipt(order: ThermalReceiptProps["order"]) {
   <div class="center label">CNPJ: 52.596.019/0001-46</div>
   <div class="sep-solid"></div>
 
+  ${order.comprovante_venda ? '<div class="center big">COMPROVANTE DE VENDA</div><div class="center label">SEM VALOR FISCAL</div>' : ""}
   <div class="center big">PEDIDO #${seq}</div>
   <div class="center label">${dateStr} - ${timeStr}</div>
   <div class="sep"></div>
@@ -321,6 +328,7 @@ export function printReceipt(order: ThermalReceiptProps["order"]) {
     <tr><td class="lbl">Frete:</td><td class="val">${entrega > 0 ? "R$ " + entrega.toFixed(2) : "GRATIS"}</td></tr>
     ${desconto > 0 ? `<tr><td class="lbl">Desconto${order.cupom_codigo ? " (" + escapeHtml(order.cupom_codigo) + ")" : ""}:</td><td class="val">- R$ ${desconto.toFixed(2)}</td></tr>` : ""}
     ${acrescimo > 0 ? `<tr><td class="lbl">Acréscimo:</td><td class="val">R$ ${acrescimo.toFixed(2)}</td></tr>` : ""}
+    ${order.comprovante_venda && ajusteNegativo > 0.005 ? `<tr><td class="lbl">Outros ajustes:</td><td class="val">- R$ ${ajusteNegativo.toFixed(2)}</td></tr>` : ""}
     <tr class="total-row">
       <td class="lbl">TOTAL PEDIDO:</td>
       <td class="val">R$ ${order.valor_total.toFixed(2)}</td>
@@ -347,3 +355,4 @@ export function printReceipt(order: ThermalReceiptProps["order"]) {
 </html>`);
   win.document.close();
 }
+
