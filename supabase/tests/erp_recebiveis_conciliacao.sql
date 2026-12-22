@@ -421,3 +421,43 @@ do $$begin
  if (select count(*) from public.erp_ajustes_inventario_itens)<>2 then raise exception 'Número de ajustes incorreto';end if;
  if (select sum(m.quantidade) from public.cozinha_movimentacoes_ingredientes m join public.erp_ajustes_inventario_itens a on a.movimento_id=m.id)<>-50 then raise exception 'Movimentações não rastreiam a divergência';end if;
 end $$;
+
+\ir ../migrations/20261222120000_erp_repasses_adquirentes.sql
+insert into public.pedidos(id,status,valor_total,total,metodo_pagamento,created_at) values
+ ('16161616-1111-2222-3333-444444444444','entregue',60,60,'Cartão Crédito',now()),
+ ('17171717-1111-2222-3333-444444444444','entregue',40,40,'Cartão Débito',now());
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+do $$declare a uuid; b uuid; ma uuid; mb uuid; e uuid; rep uuid; dt date:=(now() at time zone 'America/Sao_Paulo')::date; bloqueado boolean; p jsonb;begin
+ perform public.erp_gerar_recebiveis_venda('16161616-1111-2222-3333-444444444444',jsonb_build_array(jsonb_build_object('valor',60,'vencimento',dt)));
+ perform public.erp_gerar_recebiveis_venda('17171717-1111-2222-3333-444444444444',jsonb_build_array(jsonb_build_object('valor',40,'vencimento',dt)));
+ select id,movimento_id into a,ma from public.erp_recebiveis_vendas where pedido_id='16161616-1111-2222-3333-444444444444';
+ select id,movimento_id into b,mb from public.erp_recebiveis_vendas where pedido_id='17171717-1111-2222-3333-444444444444';
+ perform public.erp_importar_extrato('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','CSV',jsonb_build_array(jsonb_build_object('referencia','REP-EXTRATO-1','data',dt,'descricao','Repasse agrupado','valor',93)));
+ select id into e from public.erp_extrato_bancario where referencia_externa='REP-EXTRATO-1';
+ p:=jsonb_build_array(jsonb_build_object('recebivel_id',a,'taxa',6),jsonb_build_object('recebivel_id',b,'taxa',0));
+ bloqueado:=false;begin perform public.erp_liquidar_repasse_adquirente(e,'Operadora teste','REP-1','Comprovante teste',p);exception when others then bloqueado:=true;end;
+ if not bloqueado or (select status from public.financeiro_movimentos where id=ma)<>'Pendente' then raise exception 'Repasse divergente liquidado';end if;
+ bloqueado:=false;begin perform public.erp_liquidar_repasse_adquirente(e,'Operadora teste','REP-1','Comprovante teste',jsonb_build_array(jsonb_build_object('recebivel_id',a,'taxa',7),jsonb_build_object('recebivel_id',a,'taxa',0)));exception when others then bloqueado:=true;end;
+ if not bloqueado then raise exception 'Seleção duplicada aceita';end if;
+ p:=jsonb_build_array(jsonb_build_object('recebivel_id',a,'taxa',7),jsonb_build_object('recebivel_id',b,'taxa',0));
+ rep:=public.erp_liquidar_repasse_adquirente(e,'Operadora teste','REP-1','Comprovante teste',p);
+ if not exists(select 1 from public.erp_repasses_adquirentes where id=rep and bruto=100 and taxas=7 and liquido=93) then raise exception 'Totais do repasse incorretos';end if;
+ if (select count(*) from public.erp_repasse_itens where repasse_id=rep)<>2 or (select count(*) from public.erp_conciliacoes where extrato_id=e and ativo)<>3 then raise exception 'Repasse não vinculado integralmente';end if;
+ if (select count(*) from public.financeiro_movimentos where id in(ma,mb) and status='Liquidado')<>2 then raise exception 'Liquidação incompleta';end if;
+ bloqueado:=false;begin perform public.erp_liquidar_repasse_adquirente(e,'Operadora teste','REP-1','Comprovante teste',p);exception when others then bloqueado:=true;end;
+ if not bloqueado then raise exception 'Duplicidade de repasse aceita';end if;
+ perform public.erp_desfazer_conciliacao(e,'Revisão de vínculo');
+ bloqueado:=false;begin update public.financeiro_movimentos set status='Pendente',liquidacao=null where id=mb;exception when others then bloqueado:=true;end;
+ if not bloqueado then raise exception 'Recebível com taxa zero editado após desfazer';end if;
+ bloqueado:=false;begin update public.erp_recebiveis_vendas set taxa_movimento_id=null where id=a;exception when others then bloqueado:=true;end;
+ if not bloqueado then raise exception 'Vínculo de taxa alterado';end if;
+ if (select status from public.financeiro_movimentos where id=ma)<>'Liquidado' then raise exception 'Desfazer conciliação desfez liquidação';end if;
+end $$;
+select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
+do $$declare b boolean:=false;begin
+ if exists(select 1 from public.erp_repasses_adquirentes) or exists(select 1 from public.erp_repasse_itens) then raise exception 'Dados de repasse expostos';end if;
+ begin perform public.erp_liquidar_repasse_adquirente(null,'Operadora','REF','Comprovante','[]'::jsonb);exception when others then b:=true;end;
+ if not b then raise exception 'Não admin executou repasse';end if;
+end $$;
+reset role;
