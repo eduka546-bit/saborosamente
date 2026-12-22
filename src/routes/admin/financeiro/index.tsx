@@ -1,3 +1,4 @@
+import {categoriasFinanceiras} from "@/lib/erp-dre";
 import { ErpEstornos } from "@/components/admin/ErpEstornos";
 import { ErpInventario } from "@/components/admin/ErpInventario";
 import { ErpPermissoes } from "@/components/admin/ErpPermissoes";
@@ -27,7 +28,7 @@ const field="w-full min-h-10 rounded-lg border border-gray-300 bg-white px-3 py-
 const primary="rounded-lg bg-[#086e45] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
 const secondary="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium";
 const panel="rounded-xl border border-gray-200 bg-white p-4 md:p-5";
-const categories=["Vendas","Ingredientes e insumos","Embalagens","Aluguel","Energia elétrica","Água","Gás","Funcionários","Encargos e benefícios","Marketing","Contabilidade","Internet e telefone","Sistemas e assinaturas","Manutenção","Limpeza e higiene","Entrega e combustível","Taxas de pagamento","Impostos","Pró-labore","Equipamentos","Ajustes identificados","Outros"];
+const categories=categoriasFinanceiras;
 const tabs=["Visão geral","Lançamentos","Recebíveis","Estornos","Contas","Conciliação","Taxas","Fornecedores","Fiscal","Compras e custos","Produção e estoque","Entradas de estoque","Inventário","CMV e DRE","Fechamento","Projeção","Rateios","Patrimônio","Pessoal","Permissões","Orçamento","Rentabilidade","Recorrências","Config. fiscal"] as const;
 type Tab=typeof tabs[number];
 const grupos:{nome:string;abas:Tab[]}[]=[

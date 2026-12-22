@@ -1,3 +1,4 @@
+import {categoriasFinanceiras} from "@/lib/erp-dre";
 import {useState,type FormEvent} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {supabase} from "@/integrations/supabase/client";
@@ -6,7 +7,7 @@ import {pontoEquilibrio} from "@/lib/erp-equilibrio";
 import {toast} from "sonner";
 type Orc={id:string;mes:string;tipo:string;categoria:string;centro:string;meta:number;justificativa:string};
 const painel="rounded-xl border border-gray-200 bg-white p-4 md:p-5",campo="w-full min-h-10 rounded-lg border border-gray-300 px-3 py-2 text-sm",btn="rounded-lg bg-[#086e45] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50",sec="rounded-lg border border-gray-300 px-3 py-2 text-sm";
-const categorias=["Vendas","Ingredientes e insumos","Embalagens","Aluguel","Energia elétrica","Água","Gás","Funcionários","Encargos e benefícios","Marketing","Contabilidade","Internet e telefone","Sistemas e assinaturas","Manutenção","Limpeza e higiene","Entrega e combustível","Taxas de pagamento","Impostos","Pró-labore","Equipamentos","Ajustes identificados","Outros"];
+const categorias=categoriasFinanceiras;
 const meter=(v:number)=>brl(Number(v));
 export function ErpOrcamento({movs}:{movs:Movimento[]}){
  const qc=useQueryClient(),[mes,setMes]=useState(hoje().slice(0,7)),[tipo,setTipo]=useState("Despesa"),[categoria,setCategoria]=useState("Aluguel"),[centro,setCentro]=useState("Cozinha"),[meta,setMeta]=useState(""),[obs,setObs]=useState(""),[busy,setBusy]=useState(false);
