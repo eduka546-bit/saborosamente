@@ -1,3 +1,4 @@
+import {ErpConferenciaFiscal} from "@/components/admin/ErpConferenciaFiscal";
 import {ErpAdquirentes} from "@/components/admin/ErpAdquirentes";
 import {categoriasFinanceiras} from "@/lib/erp-dre";
 import { ErpEstornos } from "@/components/admin/ErpEstornos";
@@ -30,13 +31,13 @@ const primary="rounded-lg bg-[#086e45] px-4 py-2 text-sm font-semibold text-whit
 const secondary="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium";
 const panel="rounded-xl border border-gray-200 bg-white p-4 md:p-5";
 const categories=categoriasFinanceiras;
-const tabs=["Visão geral","Lançamentos","Recebíveis","Estornos","Contas","Conciliação","Adquirentes","Taxas","Fornecedores","Fiscal","Compras e custos","Produção e estoque","Entradas de estoque","Inventário","CMV e DRE","Fechamento","Projeção","Rateios","Patrimônio","Pessoal","Permissões","Orçamento","Rentabilidade","Recorrências","Config. fiscal"] as const;
+const tabs=["Visão geral","Lançamentos","Recebíveis","Estornos","Contas","Conciliação","Adquirentes","Taxas","Fornecedores","Fiscal","Conferência fiscal","Compras e custos","Produção e estoque","Entradas de estoque","Inventário","CMV e DRE","Fechamento","Projeção","Rateios","Patrimônio","Pessoal","Permissões","Orçamento","Rentabilidade","Recorrências","Config. fiscal"] as const;
 type Tab=typeof tabs[number];
 const grupos:{nome:string;abas:Tab[]}[]=[
  {nome:"Financeiro",abas:["Visão geral","Lançamentos","Recebíveis","Estornos","Contas","Conciliação","Adquirentes","Taxas","Recorrências","Projeção"]},
  {nome:"Compras e produção",abas:["Fornecedores","Compras e custos","Entradas de estoque","Inventário","Produção e estoque","Rateios"]},
  {nome:"Gestão",abas:["CMV e DRE","Rentabilidade","Orçamento","Fechamento"]},
- {nome:"Fiscal",abas:["Fiscal","Config. fiscal"]},
+ {nome:"Fiscal",abas:["Fiscal","Conferência fiscal","Config. fiscal"]},
  {nome:"Estrutura",abas:["Patrimônio","Pessoal","Permissões"]}
 ];
 type Draft=Omit<Movimento,"id"|"valor"> & {valor:string};
@@ -115,7 +116,7 @@ function Financeiro(){
       <div className="flex flex-wrap gap-1 border-t pt-2">{(grupos.find(g=>g.abas.includes(tab))?.abas??grupos[0].abas).map(t=><button key={t} aria-current={tab===t?"page":undefined} onClick={()=>setTab(t)} className={"rounded-md px-3 py-2 text-sm font-medium "+(tab===t?"bg-green-50 text-[#086e45] ring-1 ring-green-200":"text-gray-600 hover:bg-gray-50")}>{t}</button>)}</div>
     </nav>
     {(tab==="Visão geral"||tab==="Lançamentos")&&<div className="flex items-center gap-3"><label htmlFor="fin-month" className="text-sm font-medium">Competência / período</label><input id="fin-month" type="month" value={month} onChange={e=>{if(e.target.value)setMonth(e.target.value)}} className={field+" max-w-44"}/></div>}
-    {tab==="Config. fiscal"?<ErpCadastroFiscal/>:tab==="Recorrências"?<ErpRecorrencias/>:(tab==="Fiscal"||tab==="Fornecedores")?<ErpFiscal view={tab}/>:q.isPending?<p className={panel}>Carregando financeiro…</p>:q.isError?<div role="alert" className={panel+" text-red-700"}><p>Não foi possível carregar os dados financeiros. Confira a permissão e a migração.</p><button className={secondary} onClick={()=>void q.refetch()}>Tentar novamente</button></div>:<>
+    {tab==="Conferência fiscal"?<ErpConferenciaFiscal/>:tab==="Config. fiscal"?<ErpCadastroFiscal/>:tab==="Recorrências"?<ErpRecorrencias/>:(tab==="Fiscal"||tab==="Fornecedores")?<ErpFiscal view={tab}/>:q.isPending?<p className={panel}>Carregando financeiro…</p>:q.isError?<div role="alert" className={panel+" text-red-700"}><p>Não foi possível carregar os dados financeiros. Confira a permissão e a migração.</p><button className={secondary} onClick={()=>void q.refetch()}>Tentar novamente</button></div>:<>
     {(tab==="Compras e custos"||tab==="Produção e estoque")&&<ErpCustos key={tab} view={tab}/>}
     {(tab==="Entradas de estoque"||tab==="CMV e DRE")&&<ErpEstoqueCmv key={tab} view={tab} movs={movs}/>}
     {tab==="Fechamento"&&<ErpFechamento/>}

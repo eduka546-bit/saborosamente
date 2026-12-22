@@ -495,3 +495,36 @@ end $$;
 select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
 do $$begin if exists(select 1 from public.erp_adquirente_estabelecimentos) or exists(select 1 from public.erp_adquirente_eventos) or exists(select 1 from public.erp_adquirente_vinculos) then raise exception 'Acesso a integração sem autorização';end if;end $$;
 reset role;
+
+-- Processed XML review uses synthetic documents, never live tax records.
+\ir ../migrations/20261221173000_erp_rascunhos_emissao.sql
+\ir ../migrations/20261222130000_erp_conferencia_fiscal.sql
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+insert into public.erp_documentos_fiscais(id,direcao,modelo,numero,serie,chave_acesso,emitente_nome,emitente_documento,data_emissao,valor_total,origem,protocolo_informado,xml_original)
+values('20202020-1111-2222-3333-444444444444','Saída','65','1','1','42260111111111000111650010000000011000000005','Empresa teste A','11111111000111','2026-01-01',100,'XML','123456789012345',
+'<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe Id="NFe42260111111111000111650010000000011000000005"><ide><mod>65</mod><serie>1</serie><nNF>1</nNF><dhEmi>2026-01-01T12:00:00-03:00</dhEmi><tpAmb>1</tpAmb></ide><emit><CNPJ>11111111000111</CNPJ></emit><total><ICMSTot><vNF>100.00</vNF></ICMSTot></total></infNFe></NFe><protNFe><infProt><tpAmb>1</tpAmb><chNFe>42260111111111000111650010000000011000000005</chNFe><nProt>123456789012345</nProt><cStat>100</cStat></infProt></protNFe></nfeProc>');
+do $$declare c uuid; b boolean; d uuid:='20202020-1111-2222-3333-444444444444'; e uuid:='18181818-1111-2222-3333-444444444444'; v uuid:='11111111-2222-3333-4444-555555555555';begin
+ b:=false;begin perform public.erp_conferir_documento_fiscal(d,'19191919-1111-2222-3333-444444444444',v,'CNPJ errado');exception when others then b:=true;end;
+ if not b then raise exception 'CNPJ errado aceito';end if;
+ b:=false;begin perform public.erp_conferir_documento_fiscal(d,e,'16161616-1111-2222-3333-444444444444','Total errado');exception when others then b:=true;end;
+ if not b then raise exception 'Total errado aceito';end if;
+ c:=public.erp_conferir_documento_fiscal(d,e,v,'Fixture XML');
+ if not exists(select 1 from public.erp_conferencias_fiscais where id=c and pedido_id=v and status_xml='100') then raise exception 'Conferência não gravada';end if;
+ b:=false;begin perform public.erp_conferir_documento_fiscal(d,e,v,'Duplicado');exception when unique_violation then b:=true;end;
+ if not b then raise exception 'Conferência duplicada';end if;
+ b:=false;begin insert into public.erp_rascunhos_emissao(pedido_id,modelo,dados_venda,itens) values(v,'65','{}','[{}]');exception when others then b:=true;end;
+ if not b then raise exception 'Rascunho duplicado com nota externa';end if;
+ b:=false;begin perform public.erp_conferir_documento_fiscal('ffffffff-ffff-ffff-ffff-ffffffffffff',e,null,'XML incompleto');exception when others then b:=true;end;
+ if not b then raise exception 'XML incompleto aceito';end if;
+ perform public.erp_revogar_conferencia_fiscal(c,'Correção interna');
+ if not exists(select 1 from public.erp_conferencias_fiscais where id=c and revogado_em is not null) then raise exception 'Revogação sem histórico';end if;
+ perform public.erp_conferir_documento_fiscal(d,e,v,'Nova conferência');
+end $$;
+select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
+do $$declare b boolean:=false;begin
+ if exists(select 1 from public.erp_conferencias_fiscais) then raise exception 'Conferência exposta a não admin';end if;
+ begin perform public.erp_conferir_documento_fiscal(null,null,null,'Sem acesso');exception when others then b:=true;end;
+ if not b then raise exception 'Não admin conferiu XML';end if;
+end $$;
+reset role;
