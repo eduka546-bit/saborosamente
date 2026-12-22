@@ -811,13 +811,15 @@ insert into public.cozinha_lotes_producao(id,quantidade_inicial,data_fabricacao,
  ('31313131-1111-2222-3333-444444444444',5,(now() at time zone 'America/Sao_Paulo')::date,'33333333-1111-2222-3333-444444444444','300','RET-CUSTO-B',null,5);
 insert into public.pedidos(id,status,valor_total,total,metodo_pagamento,created_at) values('32323232-1111-2222-3333-444444444444','entregue',20,20,'Pix',now());
 insert into public.pedido_itens(id,pedido_id,produto_id,quantidade,preco_unitario,nome_item,observacao) values('34343434-1111-2222-3333-444444444444','32323232-1111-2222-3333-444444444444','33333333-1111-2222-3333-444444444444',1,20,'Marmita teste','Peso: 300g');
+insert into public.cozinha_transferencias_estoque values('36363636-1111-2222-3333-444444444444','33333333-1111-2222-3333-444444444444','300',now()-interval '1 minute');
+insert into public.cozinha_transferencia_lotes values('36363636-1111-2222-3333-444444444444','31313131-1111-2222-3333-444444444444',1);
 set role authenticated;
 select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
 insert into public.erp_documentos_fiscais(id,direcao,modelo,numero,serie,chave_acesso,emitente_nome,emitente_documento,data_emissao,valor_total,origem,itens,xml_original)
 values('35353535-1111-2222-3333-444444444444','Entrada','55','CUSTO-RET','1',repeat('8',44),'Fornecedor','12345678000199',(now() at time zone 'America/Sao_Paulo')::date,1,'XML','[{"descricao":"Insumo teste","valorTotal":1}]','<fixture/>');
 do $$declare c uuid; a uuid; b uuid; v uuid; mov uuid; rr uuid; inv uuid; ret uuid; novo uuid; x boolean; dt date:=(now() at time zone 'America/Sao_Paulo')::date; inicio int; saldo numeric; q jsonb;begin
  select count(*) into inicio from public.financeiro_movimentos;
- select quantidade_atual into saldo from public.cozinha_estoque where id='12121212-1212-1212-1212-121212121212';
+ select (el->>'quantidade')::numeric into saldo from jsonb_array_elements(public.erp_previa_inventario('Insumos cozinha')) el where el->>'id'='12121212-1212-1212-1212-121212121212';
  select id into c from public.erp_custos_compras where documento_id='13131313-1313-1313-1313-131313131313';
  x:=false;begin perform public.erp_retificar_custo(c,null,'REV-COMPRA','Entrada física ativa');exception when others then x:=true;end;
  if not x then raise exception 'Compra com entrada ativa retificada';end if;
@@ -829,6 +831,8 @@ do $$declare c uuid; a uuid; b uuid; v uuid; mov uuid; rr uuid; inv uuid; ret uu
  if not x then raise exception 'Compra consumida retificada';end if;
  x:=false;begin perform public.erp_retificar_custo(null,a,'REV-LOTE','Arredondamento dependente');exception when others then x:=true;end;
  if not x then raise exception 'Retificação alterou arredondamento de terceiro';end if;
+ q:=public.erp_previa_cmv_assistido('32323232-1111-2222-3333-444444444444');
+ if jsonb_array_length(q->'alocacoes')<>1 then raise exception 'Prévia CMV não encontrou lote ativo';end if;
  v:=public.erp_vincular_cmv('34343434-1111-2222-3333-444444444444',b,1,'Consumo sintético');
  x:=false;begin perform public.erp_retificar_custo(null,b,'REV-LOTE','CMV ativo');exception when others then x:=true;end;
  if not x then raise exception 'Lote com CMV ativo retificado';end if;
@@ -846,6 +850,8 @@ do $$declare c uuid; a uuid; b uuid; v uuid; mov uuid; rr uuid; inv uuid; ret uu
  if not exists(select 1 from public.erp_retificacoes_custos where id=ret and custo_lote_id=b and jsonb_array_length(consumos_anteriores)=1) then raise exception 'Histórico ausente';end if;
  x:=false;begin perform public.erp_vincular_cmv('34343434-1111-2222-3333-444444444444',b,1,'Custo retificado');exception when others then x:=true;end;
  if not x then raise exception 'CMV aceitou custo retificado';end if;
+ q:=public.erp_previa_cmv_assistido('32323232-1111-2222-3333-444444444444');
+ if jsonb_array_length(q->'alocacoes')<>0 then raise exception 'Prévia CMV sugeriu lote retificado';end if;
  q:=public.erp_previa_inventario('Lotes cozinha');
  if exists(select 1 from jsonb_array_elements(q) el where el->>'id'='31313131-1111-2222-3333-444444444444' and el->>'custo_ref' is not null) then raise exception 'Inventário sugeriu custo retificado';end if;
  perform public.erp_retificar_custo(null,a,'REV-LOTE-A','Consumo incorreto');
@@ -855,7 +861,17 @@ do $$declare c uuid; a uuid; b uuid; v uuid; mov uuid; rr uuid; inv uuid; ret uu
  novo:=public.erp_registrar_custo_compra('35353535-1111-2222-3333-444444444444',0,'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',4,1,'Quantidade corrigida');
  a:=public.erp_registrar_custo_lote('30303030-1111-2222-3333-444444444444',jsonb_build_array(jsonb_build_object('compra_id',novo,'quantidade',4)),0,0,'Consumo corrigido');
  if (select materiais from public.erp_custos_lotes where id=a)<>1 or (select count(*) from public.erp_custos_lotes where lote_id='30303030-1111-2222-3333-444444444444' and retificacao_id is null)<>1 then raise exception 'Custo corrigido incorreto';end if;
- if (select count(*) from public.financeiro_movimentos)<>inicio+1 or (select quantidade_atual from public.cozinha_estoque where id='12121212-1212-1212-1212-121212121212')<>saldo then raise exception 'Retificação mudou caixa ou estoque';end if;
+ if (select count(*) from public.financeiro_movimentos)<>inicio+1 or (select (el->>'quantidade')::numeric from jsonb_array_elements(public.erp_previa_inventario('Insumos cozinha')) el where el->>'id'='12121212-1212-1212-1212-121212121212') is distinct from saldo then raise exception 'Retificação mudou caixa ou estoque';end if;
+end $$;
+insert into public.erp_documentos_fiscais(id,direcao,modelo,numero,serie,chave_acesso,emitente_nome,emitente_documento,data_emissao,valor_total,origem,itens,xml_original)
+values('37373737-1111-2222-3333-444444444444','Entrada','55','CUSTO-FECHA','1',repeat('86',22),'Fornecedor','12345678000199','2026-01-01',1,'XML','[{"descricao":"Compra teste","valorTotal":1}]','<fixture/>');
+do $$declare c uuid;f uuid;b boolean:=false;begin
+ c:=public.erp_registrar_custo_compra('37373737-1111-2222-3333-444444444444',0,'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',1,1,'Compra sintética');
+ f:=public.erp_fechar_mes('2026-01-01','Fechamento teste de custo');
+ begin perform public.erp_retificar_custo(c,null,'REV-FECHADO','Período fechado');exception when others then b:=true;end;
+ if not b then raise exception 'Custo de competência fechada retificado';end if;
+ perform public.erp_reabrir_mes(f,'Reabertura de teste');
+ perform public.erp_retificar_custo(c,null,'REV-ABERTO','Compra revisada');
 end $$;
 select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
 do $$declare x boolean:=false;begin
