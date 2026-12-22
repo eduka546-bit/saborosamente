@@ -20,7 +20,7 @@ export function ErpRetificacoes({contas,movs}:{contas:Conta[];movs:Movimento[]})
    all<Rep>("erp_repasses_adquirentes","id,extrato_id,operadora,referencia,data,bruto,taxas,liquido,retificacao_id"),
    all<RepItem>("erp_repasse_itens","repasse_id,recebivel_id,retificacao_id"),
    all<{movimento_id:string;ativo:boolean}>("erp_conciliacoes","movimento_id,ativo"),
-   all<{recebivel_id:string}>("erp_estornos_recebiveis","recebivel_id"),
+   all<{recebivel_id:string;retificacao_id:string|null}>("erp_estornos_recebiveis","recebivel_id,retificacao_id"),
    all<Ret>("erp_retificacoes_liquidacao","id,repasse_id,referencia,motivo,created_at"),
    all<Foto>("erp_retificacao_liquidacao_itens","retificacao_id,recebivel_id,anterior_recebivel,anterior_movimento,anterior_taxa")]);return {rec,repasses,items,conc,estornos,ret,fotos};
  }});
@@ -30,14 +30,14 @@ export function ErpRetificacoes({contas,movs}:{contas:Conta[];movs:Movimento[]})
  const elegiveis=rec.filter(r=>map.get(r.movimento_id)?.status==="Liquidado"&&!grupos.some(i=>i.recebivel_id===r.id));
  const escolhidos=tipo==="Parcela"?rec.filter(r=>r.id===selected):rec.filter(r=>grupos.some(i=>i.repasse_id===selected&&i.recebivel_id===r.id));
  const conciliados=escolhidos.some(r=>conc.some(c=>c.ativo&&(c.movimento_id===r.movimento_id||c.movimento_id===r.taxa_movimento_id)));
- const estornado=escolhidos.some(r=>estornos.some(e=>e.recebivel_id===r.id));
+ const estornado=escolhidos.some(r=>estornos.some(e=>e.recebivel_id===r.id&&!e.retificacao_id));
  const bruto=escolhidos.reduce((s,r)=>s+Number(r.valor_bruto),0),taxas=escolhidos.reduce((s,r)=>s+Number(r.taxa_movimento_id?map.get(r.taxa_movimento_id)?.valor??0:0),0);
  async function save(){
   if(busy||!confirm||conciliados||estornado||!escolhidos.length)return;setBusy(true);
   try{
    const {error}=await supabase.rpc("erp_retificar_liquidacao",{p_recebivel:tipo==="Parcela"?selected:null,p_repasse:tipo==="Repasse"?selected:null,p_referencia:ref,p_motivo:motivo});
    if(error)throw error;
-   await Promise.all([qc.invalidateQueries({queryKey:["erp-retificacoes"]}),qc.invalidateQueries({queryKey:["erp-recebiveis"]}),qc.invalidateQueries({queryKey:["erp-conciliacao"]}),qc.invalidateQueries({queryKey:["financeiro-real"]})]);
+   await Promise.all([qc.invalidateQueries({queryKey:["erp-retificacoes"]}),qc.invalidateQueries({queryKey:["erp-estornos"]}),qc.invalidateQueries({queryKey:["erp-recebiveis"]}),qc.invalidateQueries({queryKey:["erp-conciliacao"]}),qc.invalidateQueries({queryKey:["financeiro-real"]})]);
    setSelected("");setRef("");setMotivo("");setConfirm(false);
    toast.success("Baixa retificada. Recebíveis voltaram a ficar pendentes; não houve transferência real.");
   }catch(e){toast.error((e as {message?:string})?.message??"Falha ao retificar.");}finally{setBusy(false);}

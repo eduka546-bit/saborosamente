@@ -141,3 +141,8 @@ A operação existente é a fonte dos dados de pedidos, clientes, fichas técnic
 - Corrige apenas registro incorreto, individualmente ou por repasse completo; não devolve dinheiro nem altera o pedido.
 - Exige referência, motivo, ausência de conciliação ativa ou estorno e períodos abertos. Preserva snapshots, cancela taxas antigas, reabre parcelas e permite nova liquidação com o comprovante correto.
 - Repasse histórico permanece para auditoria, separado de um novo repasse ativo; privilégios impedem alteração direta dos vínculos e movimentos de recebíveis.
+
+### Retificação de estornos e cancelamentos
+- Corrige cancelamento ou estorno registrado por engano; não solicita devolução, cobrança ou ajuste fiscal/estoque.
+- Reabre a parcela cancelada ou cancela somente os movimentos de devolução incorretos, inclusive taxa estornada, preservando a baixa original.
+- Exige referência, motivo e período aberto; bloqueia estorno conciliado e preserva registro e fotografias anteriores. Somente registros ativos contam para o limite de estornos; permite novo registro conferido.

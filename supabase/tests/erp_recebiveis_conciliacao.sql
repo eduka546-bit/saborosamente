@@ -762,3 +762,45 @@ do $$declare x boolean:=false;begin
  if not x then raise exception 'Não admin retificou';end if;
 end $$;
 reset role;
+
+\ir ../migrations/20261222160000_erp_retificacao_estornos.sql
+set role authenticated;
+select set_config('test.user_id','11111111-1111-1111-1111-111111111111',false);
+do $$declare r uuid; orig uuid; e uuid; ret uuid; mov uuid; tx uuid; extr uuid; b boolean; dt date:=(now() at time zone 'America/Sao_Paulo')::date; c uuid:='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';begin
+ select id,movimento_id into r,orig from public.erp_recebiveis_vendas where pedido_id='29292929-1111-2222-3333-444444444444';
+ e:=public.erp_cancelar_recebivel_pendente(r,'CANCEL-RET','Cancelado por engano');
+ ret:=public.erp_retificar_estorno(e,'REV-CANCEL','Conferência de parcela pendente');
+ if not exists(select 1 from public.financeiro_movimentos where id=orig and status='Pendente') or not exists(select 1 from public.erp_retificacoes_estorno where id=ret and estorno_id=e and anterior_recebimento->>'status'='Cancelado') then raise exception 'Cancelamento pendente não retificado';end if;
+ e:=public.erp_cancelar_recebivel_pendente(r,'CANCEL-RET','Nova conferência');
+ perform public.erp_retificar_estorno(e,'REV-CANCEL-2','Nova correção');
+ perform public.erp_liquidar_recebivel(r,c,dt,2);
+ e:=public.erp_registrar_estorno_recebivel(r,c,dt,20,.50,'EST-RET','Estorno registrado por engano');
+ select movimento_id,taxa_movimento_id into mov,tx from public.erp_estornos_recebiveis where id=e;
+ perform public.erp_importar_extrato(c,'CSV',jsonb_build_array(jsonb_build_object('referencia','EST-RET-EXTRATO','data',dt,'descricao','Débito de teste','valor',-19.50)));
+ select id into extr from public.erp_extrato_bancario where referencia_externa='EST-RET-EXTRATO';
+ perform public.erp_conciliar_extrato(extr,array[mov,tx]);
+ b:=false;begin perform public.erp_retificar_estorno(e,'REV-EST','Conciliado');exception when others then b:=true;end;
+ if not b then raise exception 'Estorno conciliado retificado';end if;
+ perform public.erp_desfazer_conciliacao(extr,'Conferência');
+ b:=false;begin perform public.erp_retificar_liquidacao(r,null,'REV-BAIXA','Estorno ativo');exception when others then b:=true;end;
+ if not b then raise exception 'Baixa com estorno ativo retificada';end if;
+ ret:=public.erp_retificar_estorno(e,'REV-EST','Comprovante incorreto');
+ if not exists(select 1 from public.financeiro_movimentos where id=orig and status='Liquidado' and valor=50) or (select count(*) from public.financeiro_movimentos where id in(mov,tx) and status='Cancelado' and conta_id is null and liquidacao is null)<>2 then raise exception 'Retificação alterou recebimento ou não cancelou devoluções';end if;
+ if not exists(select 1 from public.erp_retificacoes_estorno where id=ret and anterior_movimento->>'status'='Liquidado' and (anterior_taxa->>'valor')::numeric=0.50) then raise exception 'Histórico do estorno incompleto';end if;
+ b:=false;begin update public.financeiro_movimentos set status='Pendente' where id=mov;exception when others then b:=true;end;
+ if not b then raise exception 'Estorno histórico alterado';end if;
+ b:=false;begin perform public.erp_retificar_estorno(e,'REV-EST-2','Duplicado');exception when others then b:=true;end;
+ if not b then raise exception 'Retificação duplicada';end if;
+ e:=public.erp_registrar_estorno_recebivel(r,c,dt,50,2,'EST-RET','Registro corrigido');
+ if not exists(select 1 from public.erp_estornos_recebiveis where id=e and valor=50 and taxa_devolvida=2 and retificacao_id is null) then raise exception 'Saldo não restituído para novo registro';end if;
+ perform public.erp_retificar_estorno(e,'REV-EST-2','Registro de teste');
+ perform public.erp_retificar_liquidacao(r,null,'REV-BAIXA','Estornos anteriores retificados');
+ if not exists(select 1 from public.financeiro_movimentos where id=orig and status='Pendente') then raise exception 'Histórico de estornos bloqueou retificação da baixa';end if;
+end $$;
+select set_config('test.user_id','22222222-2222-2222-2222-222222222222',false);
+do $$declare b boolean:=false;begin
+ if exists(select 1 from public.erp_retificacoes_estorno) then raise exception 'Retificações de estorno expostas';end if;
+ begin perform public.erp_retificar_estorno(null,'Teste','Sem acesso');exception when others then b:=true;end;
+ if not b then raise exception 'Não admin retificou estorno';end if;
+end $$;
+reset role;
