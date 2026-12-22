@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 export const BF_START = Date.parse("2026-11-25T00:00:00Z");
 export const BF_END = Date.parse("2026-11-29T03:00:00Z");
-// Queima de Estoque — 21 e 22/12/2026, horário de Brasília (UTC-3).
+// Queima de Estoque — 21 a 23/12/2026, horário de Brasília (UTC-3).
 export const QUEIMA_START = Date.parse("2026-12-21T00:00:00-03:00");
-export const QUEIMA_END = Date.parse("2026-12-23T00:00:00-03:00");
+export const QUEIMA_END = Date.parse("2026-12-24T00:00:00-03:00");
 export function isStockClearanceActive(now = Date.now()) { return now >= QUEIMA_START && now < QUEIMA_END; }
 // Reutiliza o motor da Black Friday, sem modificar as datas históricas.
 export function isBlackFridayActive(now = Date.now()) { return (now >= BF_START && now < BF_END) || isStockClearanceActive(now); }

@@ -335,14 +335,14 @@ function Index() {
   const [bfPopupOpen, setBfPopupOpen] = useState(false);
   useEffect(() => {
     if(!bfActive) { setBfPopupOpen(false); setBfComboOpen(false); return; }
-    const key = "saborosamente.queima-estoque-popup-20261221";
+    const key = "saborosamente.queima-estoque-popup-20261223";
     try { if (sessionStorage.getItem(key)) return; } catch {}
     const timer = window.setTimeout(() => setBfPopupOpen(true), 650);
     return () => window.clearTimeout(timer);
   }, [bfActive]);
   const dismissBfPopup = () => {
     setBfPopupOpen(false);
-    try { sessionStorage.setItem("saborosamente.queima-estoque-popup-20261221", "1"); } catch {}
+    try { sessionStorage.setItem("saborosamente.queima-estoque-popup-20261223", "1"); } catch {}
   };
   const [combosProntosModalOpen, setCombosProntosModalOpen] = useState(false);
   const [marmitaModalOpen, setMarmitaModalOpen] = useState(false);
@@ -798,14 +798,14 @@ function Index() {
       {!bfActive ? (settings?.sorteio_ativo ? <MonthlyRafflePopup regulamentoUrl={settings.sorteio_regulamento_url} /> : settings?.popup_boas_vindas?.ativo ? <WelcomePopup config={settings.popup_boas_vindas as any} /> : null) : <Dialog open={bfPopupOpen} onOpenChange={(open) => { if (!open) dismissBfPopup(); }}>
         <DialogContent className="bf-campaign-popup max-h-[90dvh] w-[calc(100%-24px)] max-w-lg overflow-y-auto rounded-3xl border-0 p-5 sm:p-7">
           <DialogDescription className="text-center text-sm font-medium !text-[#fff1e2]">
-            Só hoje e amanhã! Garanta suas marmitas para as férias.
+            Só até 23/12! Garanta suas marmitas para as férias.
           </DialogDescription>
           <DialogTitle className="text-center !text-white">
             <span className="block text-xl font-bold tracking-wider">ÚLTIMA CHANCE DO ANO</span>
             <span className="block text-4xl font-extrabold !text-[#f5cf7b] sm:text-5xl">QUEIMA DE ESTOQUE</span>
             <span className="block text-lg">SaborosaMente</span>
           </DialogTitle>
-          <p className="text-center text-sm font-bold !text-[#f5cf7b]">21 e 22 de dezembro</p>
+          <p className="text-center text-sm font-bold !text-[#f5cf7b]">21 a 23 de dezembro</p>
           <div className="bf-preview-prices">
             {[["Pequena · 200g","14,00"],["Média · 300g","17,00"],["Grande · 400g","20,00"],["Sopas","16,00"]].map(([label,price]) => (
               <div key={label}><span>{label}</span><strong>R$ {price}</strong><small>por unidade</small></div>
@@ -1172,7 +1172,7 @@ function Index() {
 
           {bfActive && <section className="bf-preview-banner" aria-label="Queima de Estoque">
             <div className="bf-preview-copy">
-              <span className="bf-preview-kicker">21 • 22 DE DEZEMBRO</span>
+              <span className="bf-preview-kicker">21 • 22 • 23 DE DEZEMBRO</span>
               <h2>ÚLTIMA CHANCE DO ANO <strong>QUEIMA DE ESTOQUE</strong></h2>
               <p>Monte seu combo do seu jeito, a partir de 5 unidades.</p>
               <button className="bf-preview-action" type="button" onClick={()=>setBfComboOpen(true)}>Montar meu combo</button>

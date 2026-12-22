@@ -748,7 +748,7 @@ html.black-friday-preview,.black-friday-preview body {background:#282e2a;}
 .black-friday-preview .bf-combo-summary button:disabled {background:#424a44!important;color:#c8d0c8!important;}
 
 
-/* Queima de Estoque: paleta rubi exclusiva da campanha de 21–22/12.
+/* Queima de Estoque: paleta rubi exclusiva da campanha de 21–23/12.
    A classe adicional é removida automaticamente com o término da oferta. */
 html.black-friday-preview.stock-clearance-preview {
   --clearance-canvas: linear-gradient(150deg,#951f2e 0%,#861b24 48%,#701623 100%);

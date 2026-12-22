@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { BF_START, BF_END, QUEIMA_START, QUEIMA_END, isBlackFridayActive, isStockClearanceActive, blackFridayPrice, blackFridayUnlocked } from "./black-friday";
 
-describe("Queima de Estoque 21 e 22 de dezembro", () => {
+describe("Queima de Estoque 21 a 23 de dezembro", () => {
   it("ativa somente na janela local, com encerramento automático", () => {
     expect(isBlackFridayActive(QUEIMA_START - 1)).toBe(false);
     expect(isStockClearanceActive(QUEIMA_START)).toBe(true);
     expect(isBlackFridayActive(Date.parse("2026-12-22T23:59:59-03:00"))).toBe(true);
+    expect(isBlackFridayActive(Date.parse("2026-12-23T12:00:00-03:00"))).toBe(true);
+    expect(isBlackFridayActive(Date.parse("2026-12-23T23:59:59-03:00"))).toBe(true);
+    expect(QUEIMA_END).toBe(Date.parse("2026-12-24T00:00:00-03:00"));
     expect(isBlackFridayActive(QUEIMA_END)).toBe(false);
     expect(isStockClearanceActive(QUEIMA_END + 1)).toBe(false);
   });
